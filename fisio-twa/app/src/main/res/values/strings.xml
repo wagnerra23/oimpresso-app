@@ -1,9 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="appName">Uniafibro</string>
-    <string name="launchUrl">https://oimpresso.com/fisio/app</string>
+    <string name="appName">VivaFibro</string>
+    <!-- Entrada do app do paciente (ADR 0488): volta ao último link deste aparelho ou pede o link. -->
+    <string name="launchUrl">https://vivafibro.com.br/paciente</string>
     <string name="assetStatements" translatable="false">
         [{ \"relation\": [\"delegate_permission/common.handle_all_urls\"],
+           \"target\": { \"namespace\": \"web\", \"site\": \"https://vivafibro.com.br\" } },
+         { \"relation\": [\"delegate_permission/common.handle_all_urls\"],
            \"target\": { \"namespace\": \"web\", \"site\": \"https://oimpresso.com\" } }]
     </string>
 </resources>
