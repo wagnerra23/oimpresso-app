@@ -41,6 +41,10 @@ import { Atendimento } from './telas/Atendimento';
 
 type Toast = { texto: string; tom: 'ok' | 'warn' | 'erro' } | null;
 
+/** O que a gaveta da Jana lista: as abas da barra, menos a própria Jana (a barra some na conversa). */
+export const itensDaGaveta = (n: { abas: Aba[] }) =>
+  n.abas.filter((a) => a !== 'assistente').map((a) => ABAS.find((x) => x.id === a)).filter((x): x is (typeof ABAS)[number] => !!x);
+
 /** Ícone e rótulo de cada aba. Qualquer módulo de MODULOS pode virar aba pela tela 30. */
 const ABAS: Array<{ id: Aba; label: string; Icone: (p: { tamanho?: number }) => ReactElement }> = [
   { id: 'inicio', label: 'Início', Icone: Ic.inicio },
@@ -204,7 +208,8 @@ export function App() {
       case 'ponto_gestor': return <FilaGestor avisar={avisar} voltar={voltar} />;
       case 'equipe': return <Equipe voltar={voltar} />;
       case 'oficina': return <OrdensServico avisar={avisar} voltar={voltar} online={online} />;
-      case 'assistente': return <Assistente online={online} voltar={voltar} aoAbrir={abrirLigado} resumo={dono.current} />;
+      case 'assistente': return <Assistente online={online} voltar={voltar} aoAbrir={abrirLigado} resumo={dono.current}
+        gaveta={voltar ? undefined : { itens: itensDaGaveta(navRef.current), aoIr: (id) => irPara(id as Aba) }} />;
       case 'pagamentos': return <Pagamentos avisar={avisar} voltar={voltar} />;
       case 'ponto': return <Ponto avisar={avisar} online={online} voltar={voltar} />;
       // P5 · atendimento
@@ -241,7 +246,8 @@ export function App() {
           aoPersonalizar={n.personalizavel ? () => setSubMais('menu') : undefined} />}
         {nav && aba === 'mais' && subMais !== null && tela(subMais, <VoltarMais aoVoltar={() => setSubMais(null)} />)}
       </div>
-      <nav className="oi-tabbar" aria-label="Navegação">
+      {/* Na aba da Jana a barra some: a conversa ocupa a tela e a navegação vai para o ☰ (pedido [W] 2026-12-15). */}
+      {aba !== 'assistente' && <nav className="oi-tabbar" aria-label="Navegação">
         {nav && n.abas.map((a) => ABAS.find((x) => x.id === a)).filter((x): x is (typeof ABAS)[number] => !!x).map(({ id, label, Icone }) => (
           <button key={id} className={'oi-tab' + (aba === id ? ' active' : '')} aria-current={aba === id ? 'page' : undefined}
             onClick={() => irPara(id)} style={{ minHeight: 52 }}>
@@ -249,7 +255,7 @@ export function App() {
             <span>{label}</span>
           </button>
         ))}
-      </nav>
+      </nav>}
       {toast && <div className={'app-toast ' + toast.tom} role="status">{toast.texto}</div>}
     </div>
   );

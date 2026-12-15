@@ -435,6 +435,20 @@ const CARTOES_JANA = [
     detalhe: { quantidade: 1, maior_atraso_dias: null } },
 ];
 const decididasDemo = new Set<number>();
+/** Histórico da demo: o que foi decidido nesta sessão + três decisões antigas. */
+const historicoDemo: Array<Record<string, unknown>> = [];
+const DECISOES_ANTIGAS = (agora: number) => [
+  { id: 6901, titulo: 'Cobrar Papelaria Sol', acao: 'cobrar_cliente', cliente: 'Papelaria Sol', cliente_id: 11, rs_em_jogo: 980, aviso: 'imediato', mensagem: null,
+    ligadas: [{ tipo: 'cliente', id: 11, rotulo: 'Cliente: Papelaria Sol', valor: null }], status: 'aprovada', motivo: null, desfazer_ate: null,
+    decidida_em: new Date(agora - 26 * 3600e3).toISOString(),
+    estado: { chave: 'resolvido', rotulo: 'Resolvido', detalhe: 'Entrou o pagamento depois da mensagem.', proximo: 'Nada a fazer: o motor acompanha.', precisa_de_voce: false } },
+  { id: 6902, titulo: 'Lembrar Gráfica Norte do vencimento', acao: 'lembrar_antes_vencimento', cliente: 'Gráfica Norte', cliente_id: 12, rs_em_jogo: 1450, aviso: 'resumo', mensagem: null,
+    ligadas: [], status: 'aprovada', motivo: null, desfazer_ate: null, decidida_em: new Date(agora - 3 * 86400e3).toISOString(),
+    estado: { chave: 'enviada', rotulo: 'Esperando o cliente', detalhe: 'Mensagem entregue no WhatsApp.', proximo: 'Nada a fazer: o motor acompanha.', precisa_de_voce: false } },
+  { id: 6903, titulo: 'Cobrar Auto Center Leme', acao: 'cobrar_cliente', cliente: 'Auto Center Leme', cliente_id: 13, rs_em_jogo: 640, aviso: 'resumo', mensagem: null,
+    ligadas: [], status: 'recusada', motivo: 'Já combinei com ele', desfazer_ate: null, decidida_em: new Date(agora - 12 * 86400e3).toISOString(),
+    estado: { chave: 'recusada', rotulo: 'Recusada', detalhe: 'Já combinei com ele', proximo: 'Este cliente fica sem esta ação até 29/12/2026.', precisa_de_voce: false } },
+];
 
 const LANCAMENTOS = [
   { id: 901, tipo: 'receber', descricao: 'Pedido #0043 · fachada ACM', parte: 'Papelaria Sol', dias: 0, emi: -20, venda: -22, valor: 7840, pago: false,
@@ -1235,6 +1249,25 @@ export const demo = {
       return r({ cartoes, hoje: cartoes.filter((c) => c.aviso === 'imediato' || c.aviso === 'resumo').length, total: cartoes.length,
         envio_ligado: true, motivos_recusa: MOTIVOS_RECUSA_DEMO });
     }
+    if (metodo === 'GET' && caminho.startsWith('/api/app/motor/historico')) {
+      if (perfilDemo !== 'erp' || semVendas) throw Object.assign(new Error('Só o dono da empresa decide as tarefas da Jana.'), { status: 403, codigo: 'sem_permissao' });
+      const dias = caminho.endsWith('dias=30') ? 30 : 7;
+      const agoraMs = Date.now();
+      const decisoes = [...historicoDemo, ...DECISOES_ANTIGAS(agoraMs)]
+        .filter((d) => agoraMs - new Date(String(d.decidida_em)).getTime() <= dias * 86400e3);
+      return r({ decisoes, dias });
+    }
+    if (metodo === 'POST' && /^\/api\/app\/motor\/\d+\/desfazer$/.test(caminho)) {
+      const id = Number(caminho.split('/')[4]);
+      const i = historicoDemo.findIndex((d) => d.id === id);
+      const ate = i >= 0 ? historicoDemo[i].desfazer_ate : null;
+      if (i < 0 || !ate || new Date(String(ate)).getTime() <= Date.now()) {
+        throw Object.assign(new Error('O tempo para desfazer acabou. A ação segue na próxima rodada.'), { status: 422, codigo: 'decisao' });
+      }
+      historicoDemo.splice(i, 1);
+      decididasDemo.delete(id);
+      return r({ ok: true, mensagem: 'Desfeito. O cartão voltou para você decidir; nada saiu.' });
+    }
     if (metodo === 'POST' && /^\/api\/app\/motor\/\d+\/decidir$/.test(caminho)) {
       const id = Number(caminho.split('/')[4]);
       const c = CARTOES_JANA.find((x) => x.id === id && !decididasDemo.has(x.id));
@@ -1246,6 +1279,14 @@ export const demo = {
       if (decisao === 'recusar' && !motivo_tipo) throw Object.assign(new Error('Recusar pede um motivo: é ele que ensina o motor.'), { status: 422, codigo: 'decisao' });
       await espera(500);
       decididasDemo.add(id);
+      const agoraMs = Date.now();
+      historicoDemo.unshift({ ...c, status: decisao === 'aprovar' ? 'aprovada' : decisao === 'parquear' ? 'parqueada' : 'recusada', motivo: null,
+        decidida_em: new Date(agoraMs).toISOString(), desfazer_ate: decisao === 'aprovar' ? new Date(agoraMs + 5 * 60e3).toISOString() : null,
+        estado: decisao === 'aprovar'
+          ? { chave: 'janela', rotulo: 'Aprovada: dá para desfazer', detalhe: null, proximo: 'Sai na próxima rodada, em alguns minutos.', precisa_de_voce: false }
+          : decisao === 'parquear'
+            ? { chave: 'parqueada', rotulo: 'Parqueada', detalhe: null, proximo: 'Volta a aparecer daqui a uma semana se ainda fizer sentido.', precisa_de_voce: false }
+            : { chave: 'recusada', rotulo: 'Recusada', detalhe: null, proximo: 'O motivo fica guardado para o motor aprender.', precisa_de_voce: false } });
       return r({ ok: true, status: decisao === 'aprovar' ? 'aprovada' : decisao === 'parquear' ? 'parqueada' : 'recusada', mensagem:
         decisao === 'aprovar' ? 'Aprovada. A mensagem sai na próxima rodada, em alguns minutos.'
           : decisao === 'parquear' ? 'Parqueada. Volta a aparecer daqui a uma semana se ainda fizer sentido.'

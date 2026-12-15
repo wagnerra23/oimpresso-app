@@ -8,6 +8,11 @@ import { api, ErroApi, type MensagemChat, type PainelInicio, type RegistroLigado
 import { reais } from './Pedidos';
 import { CartaoDecisao, cartoesDeHoje, useCartoesJana } from './DecisaoJana';
 import { ativarLembrete, estadoDoAviso } from '../push';
+import { HistoricoJana } from './HistoricoJana';
+import { Ic } from '../icones';
+
+/** Destino da gaveta (☰): as outras telas do app, quando a Jana é a casa e a barra de baixo some (D17). */
+export interface ItemGaveta { id: string; label: string; Icone: (p: { tamanho?: number }) => ReactNode }
 
 const SUGESTOES = ['Como vejo meus pedidos?', 'E a produção?', 'Financeiro do mês', 'Ajuda'];
 const BOAS_VINDAS = 'Olá! Sou a Jana, a assistente do oimpresso. Como posso ajudar?';
@@ -47,8 +52,12 @@ export function mensagemDeErro(e: unknown): string {
   return e instanceof Error && e.message ? e.message : 'Não foi possível enviar.';
 }
 
-export function Assistente({ online, voltar, aoAbrir, resumo }: { online: boolean; voltar?: ReactNode; aoAbrir?: (l: RegistroLigado) => void;
-  /** Dono (D17): a abertura é o resumo do dia no lugar da saudação. */ resumo?: boolean }) {
+export function Assistente({ online, voltar, aoAbrir, resumo, gaveta }: { online: boolean; voltar?: ReactNode; aoAbrir?: (l: RegistroLigado) => void;
+  /** Dono (D17): a abertura é o resumo do dia no lugar da saudação. */ resumo?: boolean;
+  /** Na aba da Jana a barra de baixo some (como no app do Claude) e a navegação vai para a gaveta do ☰. */
+  gaveta?: { itens: ItemGaveta[]; aoIr: (id: string) => void } }) {
+  const [vendo, setVendo] = useState<'conversa' | 'historico'>('conversa');
+  const [gavetaAberta, setGavetaAberta] = useState(false);
   const [abertura, setAbertura] = useState(BOAS_VINDAS);
   // A Jana fala primeiro (D17): para o dono, oferece ligar o aviso no celular uma vez, se ainda não perguntou.
   const [oferta, setOferta] = useState<'pendente' | 'ligando' | null>(null);
@@ -108,13 +117,36 @@ export function Assistente({ online, voltar, aoAbrir, resumo }: { online: boolea
     <>
       <div className="pd-head">
         <div className="p4-head-row" style={{ gap: 4 }}>
-          {voltar}
+          {vendo === 'historico'
+            ? <button className="jg-menu" aria-label="Voltar para a conversa" onClick={() => setVendo('conversa')}>‹</button>
+            : gaveta ? <button className="jg-menu" aria-label="Abrir menu" aria-expanded={gavetaAberta} onClick={() => setGavetaAberta(true)}><Ic.menu tamanho={22} /></button>
+              : voltar}
           <div style={{ flex: 1, minWidth: 0 }}>
-            <div className="p4-rotulo">Assistente do oimpresso</div>
-            <div className="pd-titulo">Jana</div>
+            <div className="p4-rotulo">{vendo === 'historico' ? 'Jana' : 'Assistente do oimpresso'}</div>
+            <div className="pd-titulo">{vendo === 'historico' ? 'Decisões' : 'Jana'}</div>
           </div>
+          {resumo && vendo === 'conversa' && !gaveta && (
+            <button className="pd-chip" onClick={() => setVendo('historico')}>Decisões</button>
+          )}
         </div>
       </div>
+      {gavetaAberta && gaveta && (
+        <div className="jg-fundo" onClick={() => setGavetaAberta(false)}>
+          <nav className="jg-gaveta" aria-label="Menu" onClick={(e) => e.stopPropagation()}>
+            <div className="jg-cab"><b>oimpresso</b><button className="jg-menu" aria-label="Fechar menu" onClick={() => setGavetaAberta(false)}>✕</button></div>
+            <button className="jg-item ativo" onClick={() => { setVendo('conversa'); setGavetaAberta(false); }}><Ic.chat tamanho={20} /><span>Conversa com a Jana</span></button>
+            {resumo && (
+              <button className="jg-item" onClick={() => { setVendo('historico'); setGavetaAberta(false); }}><Ic.check tamanho={20} /><span>Decisões tomadas</span></button>
+            )}
+            <div className="jg-sep" />
+            {gaveta.itens.map(({ id, label, Icone }) => (
+              <button key={id} className="jg-item" onClick={() => { setGavetaAberta(false); gaveta.aoIr(id); }}><Icone tamanho={20} /><span>{label}</span></button>
+            ))}
+          </nav>
+        </div>
+      )}
+      {vendo === 'historico' && <div className="oi-scroll"><div className="pd-corpo"><HistoricoJana online={online} aoAbrir={aoAbrir} /></div></div>}
+      {vendo === 'conversa' && <>
       <div className="oi-scroll">
         <div className="ch-lista" role="log" aria-live="polite" aria-label="Conversa com a Jana">
           <div className="ch-msg jana"><span>{abertura}</span></div>
@@ -157,6 +189,7 @@ export function Assistente({ online, voltar, aoAbrir, resumo }: { online: boolea
           </button>
         </form>
       </div>
+      </>}
     </>
   );
 }

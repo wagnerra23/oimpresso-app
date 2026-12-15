@@ -558,6 +558,12 @@ export interface CartaoJana {
 }
 export interface CartoesJana { cartoes: CartaoJana[]; hoje: number; total: number; envio_ligado: boolean; motivos_recusa: Array<{ chave: string; rotulo: string }> }
 export type DecisaoJana = 'aprovar' | 'parquear' | 'recusar';
+/** Histórico (ERP #12555, tela-25): o que o dono já decidiu, com o estado de agora. */
+export interface EstadoDecisao { chave: string; rotulo: string; detalhe: string | null; proximo: string; precisa_de_voce: boolean }
+export interface DecisaoFeita extends CartaoJana {
+  status: 'aprovada' | 'parqueada' | 'recusada'; motivo: string | null; decidida_em: string | null; desfazer_ate: string | null; estado: EstadoDecisao | null;
+}
+export interface HistoricoJana { decisoes: DecisaoFeita[]; dias: 7 | 30 }
 export interface CorpoDecisao { decisao: DecisaoJana; preparado_hash?: string | null; mensagem?: string | null; motivo_tipo?: string | null; motivo?: string | null }
 
 /** Tela 04 · Orçamentos (D16, Onda A). Contrato §2.1 (ERP #8555), 20 por página. `validade` e `area_m2`
@@ -1192,6 +1198,8 @@ export const api = {
   conversaChat: (id: string) => chamar<ConversaChat>('GET', `/api/app/chat/${encodeURIComponent(id)}`),
   /** Decisões da Jana (ERP #12555). 403 sem_permissao (não é dono) · 404 · 422 decisao (hash velho) / validacao. */
   cartoesJana: () => chamar<CartoesJana>('GET', '/api/app/motor/cartoes'),
+  historicoJana: (dias: 7 | 30) => chamar<HistoricoJana>('GET', `/api/app/motor/historico?dias=${dias}`),
+  desfazerJana: (id: number) => chamar<{ ok: true; mensagem: string }>('POST', `/api/app/motor/${id}/desfazer`),
   decidirJana: (id: number, corpo: CorpoDecisao) => chamar<{ ok: true; status: string; mensagem: string }>('POST', `/api/app/motor/${id}/decidir`, corpo),
   /** Novo lançamento (tela 06). 201 { id } (200 na repetição da chave) · 422 { erro: "validacao", campos } ·
    *  422 idempotencia_conflito · 409 em_andamento · 403 sem_permissao. `chave` = Idempotency-Key da tentativa. */

@@ -164,3 +164,11 @@ describe('abrirNaJana (D17: dono abre na Jana, no lugar de Tarefas)', () => {
     expect(abrirNaJana(sem)).toBe(sem);
   });
 });
+
+describe('itensDaGaveta (a barra some na conversa da Jana)', () => {
+  it('lista as abas da barra menos a própria Jana, na mesma ordem', async () => {
+    const { itensDaGaveta } = await import('./App');
+    expect(itensDaGaveta({ abas: ['inicio', 'assistente', 'pedidos', 'producao', 'mais'] }).map((x) => x.id))
+      .toEqual(['inicio', 'pedidos', 'producao', 'mais']);
+  });
+});
