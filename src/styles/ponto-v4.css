@@ -1041,3 +1041,9 @@ textarea.jd-texto { width: 100%; box-sizing: border-box; resize: vertical; }
 .jh-selo.atencao { color: var(--warn); border-color: color-mix(in oklch, var(--warn) 40%, var(--border)); }
 .jh-proximo { margin: 0; font-size: 12.5px; color: var(--text); }
 .jh-item p { margin: 0; }
+/* Voz (D18) */
+.ch-mic.ouvindo { background: var(--danger); color: #fff; animation: ch-pulso 1.2s ease-in-out infinite; }
+@keyframes ch-pulso { 50% { box-shadow: 0 0 0 6px color-mix(in oklch, var(--danger) 25%, transparent); } }
+@media (prefers-reduced-motion: reduce) { .ch-mic.ouvindo { animation: none; } }
+.ch-ouvir { align-self: flex-start; margin-top: 4px; min-height: 32px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--border); background: transparent; color: var(--text-dim); font: inherit; font-size: 12.5px; cursor: pointer; }
+.ch-falando { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 13px; color: var(--text-dim); }

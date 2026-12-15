@@ -9,6 +9,7 @@ import { reais } from './Pedidos';
 import { CartaoDecisao, cartoesDeHoje, useCartoesJana } from './DecisaoJana';
 import { ativarLembrete, estadoDoAviso } from '../push';
 import { HistoricoJana } from './HistoricoJana';
+import { calar, erroDaVoz, falar, ouvir, pararDeOuvir, vozDisponivel } from '../voz';
 import { Ic } from '../icones';
 
 /** Destino da gaveta (☰): as outras telas do app, quando a Jana é a casa e a barra de baixo some (D17). */
@@ -37,6 +38,12 @@ export const horaCurta = (iso: string) => {
   const d = new Date(iso);
   return Number.isNaN(d.getTime()) ? '' : `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 };
+/** O botão do campo: microfone com o campo vazio (como no WhatsApp), enviar com texto, parar enquanto ouve. */
+export function botaoDoCampo(texto: string, ouvindo: boolean, temVoz: boolean): 'parar' | 'microfone' | 'enviar' {
+  if (ouvindo) return 'parar';
+  return temVoz && texto.trim() === '' ? 'microfone' : 'enviar';
+}
+
 /** Pode enviar: texto com conteúdo, nada esperando resposta e com internet. */
 export const podeEnviar = (texto: string, esperando: boolean, online: boolean) => online && !esperando && texto.trim().length > 0;
 
@@ -86,6 +93,30 @@ export function Assistente({ online, voltar, aoAbrir, resumo, gaveta }: { online
   const [esperando, setEsperando] = useState(false);
   const [carregando, setCarregando] = useState(conversaId !== null);
   const fim = useRef<HTMLDivElement>(null);
+  // Voz (D18): fala → texto no campo → envia sozinho ao parar; a resposta de uma pergunta falada volta falada.
+  const [temVoz, setTemVoz] = useState(false);
+  const [ouvindo, setOuvindo] = useState(false);
+  const [falando, setFalando] = useState(false);
+  const [avisoVoz, setAvisoVoz] = useState<string | null>(null);
+  useEffect(() => { vozDisponivel().then(setTemVoz).catch(() => {}); return () => { pararDeOuvir(); calar(); }; }, []);
+  const lerEmVoz = (t: string) => {
+    setFalando(true);
+    falar(t).catch(() => {}).finally(() => setFalando(false));
+  };
+  const pararDeFalar = () => { calar(); setFalando(false); };
+  const microfone = async () => {
+    if (ouvindo) { pararDeOuvir(); return; }
+    pararDeFalar(); setAvisoVoz(null); setOuvindo(true);
+    try {
+      const dito = await ouvir((parcial) => setTexto(parcial));
+      setOuvindo(false);
+      if (dito) await enviar(dito, true);
+      else { setTexto(''); setAvisoVoz(erroDaVoz('no-speech')); }
+    } catch (e) {
+      setOuvindo(false); setTexto('');
+      setAvisoVoz(erroDaVoz(e instanceof Error ? e.message : String(e)));
+    }
+  };
 
   useEffect(() => {
     if (!conversaId) return;
@@ -93,7 +124,7 @@ export function Assistente({ online, voltar, aoAbrir, resumo, gaveta }: { online
   }, []);
   useEffect(() => { fim.current?.scrollIntoView({ block: 'end' }); }, [msgs, esperando]);
 
-  const enviar = async (bruto: string) => {
+  const enviar = async (bruto: string, porVoz = false) => {
     const t = bruto.trim();
     if (!podeEnviar(t, esperando, online)) return;
     const minha: Linha = { de: 'eu', texto: t, criada_em: new Date().toISOString() };
@@ -103,6 +134,7 @@ export function Assistente({ online, voltar, aoAbrir, resumo, gaveta }: { online
       const r = await api.enviarChat(t, conversaId);
       conversaId = r.conversa_id;
       setMsgs((m) => [...m, r.resposta]);
+      if (porVoz) lerEmVoz(r.resposta.texto);
     } catch (e) {
       const msg = mensagemDeErro(e);
       // Conversa que não existe mais (404): a próxima mensagem abre uma nova.
@@ -163,6 +195,11 @@ export function Assistente({ online, voltar, aoAbrir, resumo, gaveta }: { online
           {msgs.map((m, i) => (
             <div key={i} className={'ch-msg ' + m.de + (m.falhou ? ' falhou' : '')}>
               <span>{m.texto}</span>
+              {temVoz && m.de === 'jana' && !m.falhou && i === msgs.length - 1 && (
+                <button type="button" className="ch-ouvir" onClick={() => (falando ? pararDeFalar() : lerEmVoz(m.texto))}>
+                  {falando ? 'Parar de ouvir' : 'Ouvir'}
+                </button>
+              )}
               {m.falhou && m.de === 'eu' ? <small>Não enviada</small> : m.criada_em && <small>{horaCurta(m.criada_em)}</small>}
             </div>
           ))}
@@ -181,12 +218,35 @@ export function Assistente({ online, voltar, aoAbrir, resumo, gaveta }: { online
             <button key={s} className="pd-chip" disabled={!online || esperando} onClick={() => enviar(s)}>{s}</button>
           ))}
         </div>
+        {avisoVoz && <p className="ch-aviso" role="status">{avisoVoz}</p>}
+        {falando && (
+          <div className="ch-falando" role="status">
+            <span>Jana está falando…</span>
+            <button type="button" className="pd-chip" onClick={pararDeFalar}>Parar</button>
+          </div>
+        )}
         <form className="ch-campo" onSubmit={(e) => { e.preventDefault(); enviar(texto); }}>
-          <input value={texto} onChange={(e) => setTexto(e.target.value)} placeholder="Digite sua mensagem…" aria-label="Mensagem para a Jana"
+          <input value={texto} onChange={(e) => { setAvisoVoz(null); setTexto(e.target.value); }} readOnly={ouvindo}
+            placeholder={ouvindo ? 'Ouvindo… pode falar' : temVoz ? 'Digite ou toque no microfone' : 'Digite sua mensagem…'} aria-label="Mensagem para a Jana"
             maxLength={1000} enterKeyHint="send" autoComplete="off" />
-          <button type="submit" className="ch-enviar" disabled={!podeEnviar(texto, esperando, online)} aria-label="Enviar">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12h14" /><path d="m13 6 6 6-6 6" /></svg>
-          </button>
+          {(() => {
+            const b = botaoDoCampo(texto, ouvindo, temVoz);
+            if (b === 'enviar') {
+              return (
+                <button type="submit" className="ch-enviar" disabled={!podeEnviar(texto, esperando, online)} aria-label="Enviar">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12h14" /><path d="m13 6 6 6-6 6" /></svg>
+                </button>
+              );
+            }
+            return (
+              <button type="button" className={'ch-enviar ch-mic' + (b === 'parar' ? ' ouvindo' : '')} onClick={microfone}
+                disabled={b === 'microfone' && (!online || esperando)} aria-label={b === 'parar' ? 'Parar de ouvir' : 'Falar com a Jana'} aria-pressed={b === 'parar'}>
+                {b === 'parar'
+                  ? <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2" /></svg>
+                  : <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0" /><path d="M12 18v3" /></svg>}
+              </button>
+            );
+          })()}
         </form>
       </div>
       </>}
