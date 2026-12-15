@@ -1019,3 +1019,5 @@ textarea.jd-texto { width: 100%; box-sizing: border-box; resize: vertical; }
 .jd-btn.txt { background: transparent; border-color: transparent; color: var(--text-dim); font-weight: 500; }
 .jd-btn:disabled { opacity: .5; cursor: default; }
 .jd-perguntar { min-height: 44px; border-radius: 12px; border: 1px dashed var(--border); background: transparent; color: var(--text-dim); text-align: left; padding: 0 14px; font: inherit; cursor: pointer; }
+.ch-msg.jd-oferta { gap: 8px; }
+.ch-msg.jd-oferta .jd-btn { align-self: flex-start; }

@@ -7,6 +7,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { api, ErroApi, type MensagemChat, type PainelInicio, type RegistroLigado } from '../api';
 import { reais } from './Pedidos';
 import { CartaoDecisao, cartoesDeHoje, useCartoesJana } from './DecisaoJana';
+import { ativarLembrete, estadoDoAviso } from '../push';
 
 const SUGESTOES = ['Como vejo meus pedidos?', 'E a produção?', 'Financeiro do mês', 'Ajuda'];
 const BOAS_VINDAS = 'Olá! Sou a Jana, a assistente do oimpresso. Como posso ajudar?';
@@ -49,6 +50,20 @@ export function mensagemDeErro(e: unknown): string {
 export function Assistente({ online, voltar, aoAbrir, resumo }: { online: boolean; voltar?: ReactNode; aoAbrir?: (l: RegistroLigado) => void;
   /** Dono (D17): a abertura é o resumo do dia no lugar da saudação. */ resumo?: boolean }) {
   const [abertura, setAbertura] = useState(BOAS_VINDAS);
+  // A Jana fala primeiro (D17): para o dono, oferece ligar o aviso no celular uma vez, se ainda não perguntou.
+  const [oferta, setOferta] = useState<'pendente' | 'ligando' | null>(null);
+  useEffect(() => {
+    if (!resumo) return;
+    estadoDoAviso().then((e) => { if (e === 'pendente') setOferta('pendente'); }).catch(() => {});
+  }, [resumo]);
+  const ligarAviso = async () => {
+    setOferta('ligando');
+    const r = await ativarLembrete().catch(() => 'indisponivel' as const);
+    setOferta(null);
+    setMsgs((x) => [...x, { de: 'jana', criada_em: new Date().toISOString(), texto: r === 'ativo'
+      ? 'Pronto. Aviso você aqui quando aparecer uma decisão, e de manhã mando o resumo do dia.'
+      : 'Sem permissão de notificação. Dá para ligar depois nos ajustes do celular.' }]);
+  };
   useEffect(() => {
     if (!resumo) return;
     api.inicio().then((p) => setAbertura(resumoDoDia(p, new Date().getHours()))).catch(() => {});
@@ -105,6 +120,12 @@ export function Assistente({ online, voltar, aoAbrir, resumo }: { online: boolea
           <div className="ch-msg jana"><span>{abertura}</span></div>
           {fila.length > 0 && (
             <div className="ch-msg jana"><span>{fila.length === 1 ? 'Tem 1 coisa que precisa de você hoje.' : `Tem ${fila.length} coisas que precisam de você hoje. Vamos uma por vez.`}</span></div>
+          )}
+          {oferta && (
+            <div className="ch-msg jana jd-oferta">
+              <span>Quer que eu te avise no celular quando aparecer uma decisão? De manhã mando o resumo do dia.</span>
+              <button className="jd-btn" disabled={oferta === 'ligando'} onClick={ligarAviso}>Ativar avisos</button>
+            </div>
           )}
           {carregando && <p className="p4-legal">Carregando a conversa…</p>}
           {msgs.map((m, i) => (

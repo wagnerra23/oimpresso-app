@@ -144,9 +144,10 @@ export function App() {
   useEffect(() => {
     if (!logado) return;
     carregarNav();
-    renovarLembrete(abrirPonto).catch(() => {});
+    // Toque na notificação: a da Jana (D17) abre a conversa; o lembrete abre o ponto.
+    renovarLembrete((d) => (d === 'jana' ? abrir('assistente') : abrirPonto())).catch(() => {});
     void enviarFila().catch(() => {});
-  }, [logado, abrirPonto, carregarNav]);
+  }, [logado, abrir, abrirPonto, carregarNav]);
   // Sem conta (saiu ou o token expirou): o ícone não mostra as não lidas de quem saiu (P7).
   useEffect(() => { if (pronto && !logado) limparIcone(); }, [pronto, logado]);
 

@@ -1239,8 +1239,13 @@ export const api = {
   tarefa: (id: string) => chamar<TarefaDetalhe>('GET', `/api/app/tarefas/todo/${id}`),
   concluirTodo: (id: string) => chamar<{ sucesso: boolean }>('POST', `/api/app/tarefas/todo/${id}/concluir`),
   // Lembrete de ponto (ADR 0423, sessão PUSH — PR #8457 no ERP).
+  /** Aparelho para push. Rota do app (ERP #12558): qualquer usuário, inclusive o dono que não bate ponto, para a Jana
+   *  avisar. ERP sem a rota (404) → a do Ponto, que só aceita quem bate ponto (lembrete, ADR 0423). */
   registrarPush: (t: string, plataforma: 'android' | 'ios') =>
-    chamar<{ ativo: boolean }>('POST', '/ponto/api/push/dispositivo', { token: t, plataforma }),
+    chamar<{ ativo: boolean }>('POST', '/api/app/push/dispositivo', { token: t, plataforma }).catch((e) => {
+      if (e instanceof ErroApi && e.status === 404) return chamar<{ ativo: boolean }>('POST', '/ponto/api/push/dispositivo', { token: t, plataforma });
+      throw e;
+    }),
   // P5 · atendimento — tela 41 (ERP PR 18, AtendimentoController). Área `atendimento` só vem em `areas` com o canal ligado.
   // Erros: 403 sem_permissao · 404 nao_encontrado · 409 em_andamento · 422 validacao / idempotencia_conflito /
   // sem_consentimento / janela_fechada / bloqueado · 502 falha_envio · 503 sem_configuracao. Throttle 20/min no envio.
