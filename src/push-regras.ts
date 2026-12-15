@@ -12,10 +12,3 @@
 export function pushNoBuild(vitePush: string | undefined): boolean {
   return vitePush === '1';
 }
-
-export type DestinoDoToque = 'jana' | 'ponto';
-/** Para onde o toque na notificação leva: "/jana" (aviso da Jana ao dono, ERP #12558) ou o ponto (lembrete, padrão). */
-export function destinoDoToque(dados: unknown): DestinoDoToque {
-  const url = (dados as { url?: unknown } | null | undefined)?.url;
-  return typeof url === 'string' && url.startsWith('/jana') ? 'jana' : 'ponto';
-}

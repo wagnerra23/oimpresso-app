@@ -366,6 +366,8 @@ const PESSOAS: PessoaDemo[] = [
 
 // Notificações de demonstração (tela 16), como a API (#8557): texto null, só tarefa com destino.
 const NOTIFICACOES = [
+  // Aviso da Jana ao dono (ERP #12558, ADR 0428 — sem Firebase): no sino e aqui, abre a conversa.
+  { id: 'demo-jana-1', origem: 'IA', titulo: 'Jana: Nova decisão: Cobrar Ana Souza. Toque para ver.', texto: null, lida: false, min: 12, destino: { tipo: 'jana' as const, id: null } },
   { id: 'a1b2c3d4-0001', origem: 'TAR', titulo: 'Nova tarefa: Conferir arte do cardápio do Bistrô', texto: null, lida: false, min: 12, destino: { tipo: 'tarefa', id: 'todo:16' } },
   { id: 'a1b2c3d4-0002', origem: 'FIN', titulo: 'Fatura recorrente gerada para Clínica Vita', texto: null, lida: false, min: 60, destino: { tipo: null, id: null } },
   { id: 'a1b2c3d4-0003', origem: 'IA', titulo: 'A Jana terminou o resumo do dia', texto: null, lida: false, min: 180, destino: { tipo: null, id: null } },
@@ -1247,7 +1249,7 @@ export const demo = {
       if (perfilDemo !== 'erp' || semVendas) throw Object.assign(new Error('Só o dono da empresa decide as tarefas da Jana.'), { status: 403, codigo: 'sem_permissao' });
       const cartoes = CARTOES_JANA.filter((c) => !decididasDemo.has(c.id));
       return r({ cartoes, hoje: cartoes.filter((c) => c.aviso === 'imediato' || c.aviso === 'resumo').length, total: cartoes.length,
-        envio_ligado: true, motivos_recusa: MOTIVOS_RECUSA_DEMO });
+        envio_ligado: true, hora_resumo: '07:30', motivos_recusa: MOTIVOS_RECUSA_DEMO });
     }
     if (metodo === 'GET' && caminho.startsWith('/api/app/motor/historico')) {
       if (perfilDemo !== 'erp' || semVendas) throw Object.assign(new Error('Só o dono da empresa decide as tarefas da Jana.'), { status: 403, codigo: 'sem_permissao' });

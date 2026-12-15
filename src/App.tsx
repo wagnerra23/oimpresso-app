@@ -7,6 +7,7 @@ import { SplashScreen } from '@capacitor/splash-screen';
 import { App as AppNativo } from '@capacitor/app';
 import { api, carregarToken, DEMO, houveFalhaDeLeitura, precisaDestravar, quandoExpirar, type Area, type RegistroLigado } from './api';
 import { renovarLembrete } from './push';
+import { aoTocarLembreteDaJana } from './lembreteJana';
 import { limparIcone } from './badge';
 import { useTemaDoCelular } from './tema';
 import { Ic } from './icones';
@@ -148,8 +149,8 @@ export function App() {
   useEffect(() => {
     if (!logado) return;
     carregarNav();
-    // Toque na notificação: a da Jana (D17) abre a conversa; o lembrete abre o ponto.
-    renovarLembrete((d) => (d === 'jana' ? abrir('assistente') : abrirPonto())).catch(() => {});
+    renovarLembrete(abrirPonto).catch(() => {});
+    aoTocarLembreteDaJana(() => abrir('assistente'));
     void enviarFila().catch(() => {});
   }, [logado, abrir, abrirPonto, carregarNav]);
   // Sem conta (saiu ou o token expirou): o ícone não mostra as não lidas de quem saiu (P7).
@@ -238,7 +239,7 @@ export function App() {
         {!nav && <div className="pd-corpo"><p className="p4-legal">Carregando…</p></div>}
         {nav && aba === 'inicio' && <Inicio avisar={avisar} irParaPonto={abrirPonto} irParaPedidos={() => abrir('pedidos')} irParaTarefas={() => abrir('tarefas')}
           irParaEstoque={n.modulosMais.includes('estoque') || n.abas.includes('estoque') ? () => { setEstoqueFiltro('baixo'); abrir('estoque'); } : undefined}
-          abrirDestino={(tipo, id) => (tipo === 'ponto' ? abrirPonto() : tipo === 'tarefa' ? abrirTarefa(id) : tipo === 'producao' ? abrir('producao')
+          abrirDestino={(tipo, id) => (tipo === 'ponto' ? abrirPonto() : tipo === 'jana' ? abrir('assistente') : tipo === 'tarefa' ? abrirTarefa(id) : tipo === 'producao' ? abrir('producao')
             : tipo === 'pedido' ? abrir('pedidos') : irPara('mais'))}
           irParaJana={temArea('assistente') ? () => abrir('assistente') : undefined} aoAbrir={abrirLigado} online={online} />}
         {nav && aba !== 'inicio' && aba !== 'mais' && tela(aba)}

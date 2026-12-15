@@ -7,7 +7,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { api, ErroApi, type MensagemChat, type PainelInicio, type RegistroLigado } from '../api';
 import { reais } from './Pedidos';
 import { CartaoDecisao, cartoesDeHoje, erroDaDecisao, useCartoesJana } from './DecisaoJana';
-import { ativarLembrete, estadoDoAviso } from '../push';
+import { agendarResumoDaJana, estadoDoLembrete } from '../lembreteJana';
 import { HistoricoJana, podeDesfazer } from './HistoricoJana';
 import { useVoltar } from '../voltar';
 import { calar, erroDaVoz, falar, ouvir, pararDeOuvir, vozDisponivel } from '../voz';
@@ -40,6 +40,13 @@ export const horaCurta = (iso: string) => {
   return Number.isNaN(d.getTime()) ? '' : `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 };
 /** O botão do campo: microfone com o campo vazio (como no WhatsApp), enviar com texto, parar enquanto ouve. */
+/** Resposta da Jana depois de pedir o lembrete diário. */
+export function textoDoLembrete(r: 'ativo' | 'negado' | 'indisponivel', hora: string | null): string {
+  if (r === 'ativo') return `Pronto. Todo dia às ${hora} te lembro de ver o que precisa de você. Decisão nova aparece nas notificações do app.`;
+  if (r === 'negado') return 'Sem permissão de notificação. Dá para ligar depois nos ajustes do celular.';
+  return 'O lembrete só funciona no app instalado no celular.';
+}
+
 export function botaoDoCampo(texto: string, ouvindo: boolean, temVoz: boolean): 'parar' | 'microfone' | 'enviar' {
   if (ouvindo) return 'parar';
   return temVoz && texto.trim() === '' ? 'microfone' : 'enviar';
@@ -84,26 +91,29 @@ export function Assistente({ online, voltar, aoAbrir, resumo, gaveta }: { online
     } finally { setDesfazendo(false); }
   };
   const [abertura, setAbertura] = useState(BOAS_VINDAS);
-  // A Jana fala primeiro (D17): para o dono, oferece ligar o aviso no celular uma vez, se ainda não perguntou.
-  const [oferta, setOferta] = useState<'pendente' | 'ligando' | null>(null);
-  useEffect(() => {
-    if (!resumo) return;
-    estadoDoAviso().then((e) => { if (e === 'pendente') setOferta('pendente'); }).catch(() => {});
-  }, [resumo]);
-  const ligarAviso = async () => {
-    setOferta('ligando');
-    const r = await ativarLembrete().catch(() => 'indisponivel' as const);
-    setOferta(null);
-    setMsgs((x) => [...x, { de: 'jana', criada_em: new Date().toISOString(), texto: r === 'ativo'
-      ? 'Pronto. Aviso você aqui quando aparecer uma decisão, e de manhã mando o resumo do dia.'
-      : 'Sem permissão de notificação. Dá para ligar depois nos ajustes do celular.' }]);
-  };
   useEffect(() => {
     if (!resumo) return;
     api.inicio().then((p) => setAbertura(resumoDoDia(p, new Date().getHours()))).catch(() => {});
   }, [resumo]);
   // Decisões da Jana (só o dono recebe): ela traz uma por vez para a conversa, como no chat web.
   const { dados: decisoes, recarregar } = useCartoesJana(online);
+  // A Jana fala primeiro (D17), sem Firebase (ADR 0428): para o dono, oferece uma vez o lembrete diário LOCAL na hora
+  // do resumo. Já ligado, reagenda calado (a hora pode ter mudado). Decisão nova aparece nas notificações do app.
+  const horaResumo = decisoes?.hora_resumo ?? null;
+  const [oferta, setOferta] = useState<'pendente' | 'ligando' | null>(null);
+  useEffect(() => {
+    if (!resumo || !horaResumo) return;
+    estadoDoLembrete().then((e) => {
+      if (e === 'pendente') setOferta('pendente');
+      else if (e === 'ativo') agendarResumoDaJana(horaResumo).catch(() => {});
+    }).catch(() => {});
+  }, [resumo, horaResumo]);
+  const ligarAviso = async () => {
+    setOferta('ligando');
+    const r = await agendarResumoDaJana(horaResumo, true).catch(() => 'indisponivel' as const);
+    setOferta(null);
+    setMsgs((x) => [...x, { de: 'jana', criada_em: new Date().toISOString(), texto: textoDoLembrete(r, horaResumo) }]);
+  };
   const fila = decisoes ? cartoesDeHoje(decisoes.cartoes) : [];
   const atual = fila[0] ?? null;
   const [msgs, setMsgs] = useState<Linha[]>([]);
@@ -214,8 +224,8 @@ export function Assistente({ online, voltar, aoAbrir, resumo, gaveta }: { online
           )}
           {oferta && (
             <div className="ch-msg jana jd-oferta">
-              <span>Quer que eu te avise no celular quando aparecer uma decisão? De manhã mando o resumo do dia.</span>
-              <button className="jd-btn" disabled={oferta === 'ligando'} onClick={ligarAviso}>Ativar avisos</button>
+              <span>{`Quer que eu te lembre todo dia às ${horaResumo} de ver o que precisa de você? Decisão nova aparece nas notificações do app.`}</span>
+              <button className="jd-btn" disabled={oferta === 'ligando'} onClick={ligarAviso}>Ativar lembrete</button>
             </div>
           )}
           {carregando && <p className="p4-legal">Carregando a conversa…</p>}
