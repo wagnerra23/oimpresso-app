@@ -1200,7 +1200,7 @@ export const api = {
   cartoesJana: () => chamar<CartoesJana>('GET', '/api/app/motor/cartoes'),
   historicoJana: (dias: 7 | 30) => chamar<HistoricoJana>('GET', `/api/app/motor/historico?dias=${dias}`),
   desfazerJana: (id: number) => chamar<{ ok: true; mensagem: string }>('POST', `/api/app/motor/${id}/desfazer`),
-  decidirJana: (id: number, corpo: CorpoDecisao) => chamar<{ ok: true; status: string; mensagem: string }>('POST', `/api/app/motor/${id}/decidir`, corpo),
+  decidirJana: (id: number, corpo: CorpoDecisao) => chamar<{ ok: true; status: string; mensagem: string; desfazer_ate?: string | null }>('POST', `/api/app/motor/${id}/decidir`, corpo),
   /** Novo lançamento (tela 06). 201 { id } (200 na repetição da chave) · 422 { erro: "validacao", campos } ·
    *  422 idempotencia_conflito · 409 em_andamento · 403 sem_permissao. `chave` = Idempotency-Key da tentativa. */
   criarLancamento: (corpo: NovoLancamento, chave: string) =>

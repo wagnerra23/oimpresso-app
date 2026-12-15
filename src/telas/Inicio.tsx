@@ -11,7 +11,8 @@ import { Notificacoes } from './Notificacoes';
 import { useVoltar } from '../voltar';
 import { mostrarNoIcone } from '../badge';
 import type { DestinoNotificacao, RegistroLigado } from '../api';
-import { CartaoDecisao, cartoesDeHoje, useCartoesJana } from './DecisaoJana';
+import { CartaoDecisao, cartoesDeHoje, erroDaDecisao, useCartoesJana } from './DecisaoJana';
+import { podeDesfazer } from './HistoricoJana';
 
 const saudacao = (h: number) => (h < 12 ? 'Bom dia' : h < 18 ? 'Boa tarde' : 'Boa noite');
 const PREVISTO: Record<string, keyof NonNullable<EscalaHoje['turno']>> = {
@@ -36,6 +37,21 @@ interface Props {
 export function Inicio({ irParaPonto, irParaPedidos, irParaTarefas, irParaEstoque, abrirDestino, avisar, irParaJana, aoAbrir, online = true }: Props) {
   // Bloco da Jana no topo (decisão [W] 2026-12-15): só para o dono, com a 1ª decisão do dia já aprovável aqui.
   const { dados: decisoes, recarregar } = useCartoesJana(online && !!irParaJana);
+  // Depois do "Sim, mandar": a frase fica no bloco com "Desfazer" enquanto a janela está aberta (QA de usabilidade).
+  const [feito, setFeito] = useState<{ texto: string; desfazer?: { id: number; ate: string } } | null>(null);
+  const [desfazendo, setDesfazendo] = useState(false);
+  const [, setRelogio] = useState(0);
+  useEffect(() => {
+    if (!feito?.desfazer) return;
+    const t = window.setInterval(() => setRelogio((x) => x + 1), 15000);
+    return () => window.clearInterval(t);
+  }, [feito]);
+  const desfazer = async (id: number) => {
+    setDesfazendo(true);
+    try { const r = await api.desfazerJana(id); setFeito({ texto: r.mensagem }); recarregar(); }
+    catch (e) { setFeito(null); avisar(erroDaDecisao(e), 'erro'); }
+    finally { setDesfazendo(false); }
+  };
   const fila = decisoes ? cartoesDeHoje(decisoes.cartoes) : [];
   const [painel, setPainel] = useState<PainelInicio | null>(null);
   const [notif, setNotif] = useState(false);
@@ -92,7 +108,15 @@ export function Inicio({ irParaPonto, irParaPedidos, irParaTarefas, irParaEstoqu
               </div>
               {fila[0] && (
                 <CartaoDecisao key={fila[0].id} cartao={fila[0]} motivos={decisoes.motivos_recusa} online={online} aoAbrir={aoAbrir}
-                  aoDecidir={(m) => { avisar(m); recarregar(); }} />
+                  aoDecidir={(m, d) => { setFeito({ texto: m, desfazer: d }); recarregar(); }} />
+              )}
+              {feito && (
+                <div className="jd-feito" role="status">
+                  <span>{feito.texto}</span>
+                  {feito.desfazer && podeDesfazer({ status: 'aprovada', desfazer_ate: feito.desfazer.ate }) && (
+                    <button className="jd-btn sec" disabled={!online || desfazendo} onClick={() => desfazer(feito.desfazer!.id)}>{desfazendo ? 'Desfazendo…' : 'Desfazer'}</button>
+                  )}
+                </div>
               )}
               <button className="jd-perguntar" onClick={irParaJana}>Pergunte à Jana…</button>
             </div>

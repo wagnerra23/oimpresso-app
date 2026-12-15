@@ -35,8 +35,8 @@ export function CartaoDecisao({ cartao, motivos, online, aoDecidir, aoAbrir }: {
   cartao: CartaoJana;
   motivos: CartoesJana['motivos_recusa'];
   online: boolean;
-  /** Decisão gravada: a mensagem de volta vira fala da Jana. */
-  aoDecidir: (mensagem: string) => void;
+  /** Decisão gravada: a mensagem de volta vira fala da Jana; `desfazer` enquanto a aprovação ainda pode voltar. */
+  aoDecidir: (mensagem: string, desfazer?: { id: number; ate: string }) => void;
   /** Toque num registro ligado (cliente, título…): abre a tela dele no app. */
   aoAbrir?: (l: RegistroLigado) => void;
 }) {
@@ -53,7 +53,7 @@ export function CartaoDecisao({ cartao, motivos, online, aoDecidir, aoAbrir }: {
   const decidir = async (corpo: CorpoDecisao) => {
     if (!online || enviando) return;
     setEnviando(true); setErro(null);
-    try { const r = await api.decidirJana(cartao.id, corpo); aoDecidir(r.mensagem); }
+    try { const r = await api.decidirJana(cartao.id, corpo); aoDecidir(r.mensagem, r.desfazer_ate ? { id: cartao.id, ate: r.desfazer_ate } : undefined); }
     catch (e) { setErro(erroDaDecisao(e)); }
     finally { setEnviando(false); }
   };
@@ -101,12 +101,12 @@ export function CartaoDecisao({ cartao, motivos, online, aoDecidir, aoAbrir }: {
       ) : (
         <div className="jd-acoes">
           {pronto && (
-            <button className="jd-btn" disabled={!podeAprovar(cartao, texto) || enviando || !online}
+            <button className="jd-btn jd-principal" disabled={!podeAprovar(cartao, texto) || enviando || !online}
               onClick={() => decidir(corpoDaDecisao(cartao, 'aprovar', { texto }))}>{enviando ? 'Enviando…' : 'Sim, mandar'}</button>
           )}
           {pronto && !editando && <button className="jd-btn sec" onClick={() => setEditando(true)}>Editar</button>}
           <button className="jd-btn sec" disabled={enviando || !online} onClick={() => decidir(corpoDaDecisao(cartao, 'parquear'))}>Depois</button>
-          <button className="jd-btn txt" disabled={enviando} onClick={() => setRecusando(true)}>Não</button>
+          <button className="jd-btn sec" disabled={enviando} onClick={() => setRecusando(true)}>Não</button>
         </div>
       )}
     </div>

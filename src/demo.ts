@@ -1287,7 +1287,8 @@ export const demo = {
           : decisao === 'parquear'
             ? { chave: 'parqueada', rotulo: 'Parqueada', detalhe: null, proximo: 'Volta a aparecer daqui a uma semana se ainda fizer sentido.', precisa_de_voce: false }
             : { chave: 'recusada', rotulo: 'Recusada', detalhe: null, proximo: 'O motivo fica guardado para o motor aprender.', precisa_de_voce: false } });
-      return r({ ok: true, status: decisao === 'aprovar' ? 'aprovada' : decisao === 'parquear' ? 'parqueada' : 'recusada', mensagem:
+      return r({ ok: true, status: decisao === 'aprovar' ? 'aprovada' : decisao === 'parquear' ? 'parqueada' : 'recusada',
+        desfazer_ate: decisao === 'aprovar' ? historicoDemo[0].desfazer_ate : null, mensagem:
         decisao === 'aprovar' ? 'Aprovada. A mensagem sai na próxima rodada, em alguns minutos.'
           : decisao === 'parquear' ? 'Parqueada. Volta a aparecer daqui a uma semana se ainda fizer sentido.'
             : 'Recusada. A Jana guarda o motivo para não propor de novo.' });

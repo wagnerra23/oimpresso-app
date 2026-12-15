@@ -6,9 +6,10 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { api, ErroApi, type MensagemChat, type PainelInicio, type RegistroLigado } from '../api';
 import { reais } from './Pedidos';
-import { CartaoDecisao, cartoesDeHoje, useCartoesJana } from './DecisaoJana';
+import { CartaoDecisao, cartoesDeHoje, erroDaDecisao, useCartoesJana } from './DecisaoJana';
 import { ativarLembrete, estadoDoAviso } from '../push';
-import { HistoricoJana } from './HistoricoJana';
+import { HistoricoJana, podeDesfazer } from './HistoricoJana';
+import { useVoltar } from '../voltar';
 import { calar, erroDaVoz, falar, ouvir, pararDeOuvir, vozDisponivel } from '../voz';
 import { Ic } from '../icones';
 
@@ -47,7 +48,7 @@ export function botaoDoCampo(texto: string, ouvindo: boolean, temVoz: boolean): 
 /** Pode enviar: texto com conteúdo, nada esperando resposta e com internet. */
 export const podeEnviar = (texto: string, esperando: boolean, online: boolean) => online && !esperando && texto.trim().length > 0;
 
-type Linha = MensagemChat & { falhou?: boolean };
+type Linha = MensagemChat & { falhou?: boolean; desfazer?: { id: number; ate: string } };
 
 /** Texto em PT-BR para cada erro da rota (o 429 do Laravel chega em inglês). */
 export function mensagemDeErro(e: unknown): string {
@@ -65,6 +66,23 @@ export function Assistente({ online, voltar, aoAbrir, resumo, gaveta }: { online
   gaveta?: { itens: ItemGaveta[]; aoIr: (id: string) => void } }) {
   const [vendo, setVendo] = useState<'conversa' | 'historico'>('conversa');
   const [gavetaAberta, setGavetaAberta] = useState(false);
+  // Voltar do Android: fecha a gaveta; no histórico, volta para a conversa.
+  useVoltar(gavetaAberta, () => setGavetaAberta(false));
+  useVoltar(!gavetaAberta && vendo === 'historico', () => setVendo('conversa'));
+  const primeiroDaGaveta = useRef<HTMLButtonElement>(null);
+  useEffect(() => { if (gavetaAberta) primeiroDaGaveta.current?.focus(); }, [gavetaAberta]);
+  const [desfazendo, setDesfazendo] = useState(false);
+  // Desfazer logo depois do "Sim, mandar", na própria conversa (QA: recuperar do erro onde ele acontece).
+  const desfazerNaConversa = async (indice: number, id: number) => {
+    setDesfazendo(true);
+    try {
+      const r = await api.desfazerJana(id);
+      setMsgs((x) => x.map((l, k) => (k === indice ? { ...l, desfazer: undefined } : l)).concat({ de: 'jana', texto: r.mensagem, criada_em: new Date().toISOString() }));
+      recarregar();
+    } catch (e) {
+      setMsgs((x) => x.map((l, k) => (k === indice ? { ...l, desfazer: undefined } : l)).concat({ de: 'jana', texto: erroDaDecisao(e), criada_em: '', falhou: true }));
+    } finally { setDesfazendo(false); }
+  };
   const [abertura, setAbertura] = useState(BOAS_VINDAS);
   // A Jana fala primeiro (D17): para o dono, oferece ligar o aviso no celular uma vez, se ainda não perguntou.
   const [oferta, setOferta] = useState<'pendente' | 'ligando' | null>(null);
@@ -89,6 +107,14 @@ export function Assistente({ online, voltar, aoAbrir, resumo, gaveta }: { online
   const fila = decisoes ? cartoesDeHoje(decisoes.cartoes) : [];
   const atual = fila[0] ?? null;
   const [msgs, setMsgs] = useState<Linha[]>([]);
+  // O "Desfazer" some sozinho quando a janela fecha: redesenha a cada 15 s enquanto houver um aberto.
+  const [, setRelogio] = useState(0);
+  const temDesfazer = msgs.some((m) => m.desfazer);
+  useEffect(() => {
+    if (!temDesfazer) return;
+    const t = window.setInterval(() => setRelogio((x) => x + 1), 15000);
+    return () => window.clearInterval(t);
+  }, [temDesfazer]);
   const [texto, setTexto] = useState('');
   const [esperando, setEsperando] = useState(false);
   const [carregando, setCarregando] = useState(conversaId !== null);
@@ -164,9 +190,10 @@ export function Assistente({ online, voltar, aoAbrir, resumo, gaveta }: { online
       </div>
       {gavetaAberta && gaveta && (
         <div className="jg-fundo" onClick={() => setGavetaAberta(false)}>
-          <nav className="jg-gaveta" aria-label="Menu" onClick={(e) => e.stopPropagation()}>
+          <nav className="jg-gaveta" role="dialog" aria-modal="true" aria-label="Menu" onClick={(e) => e.stopPropagation()}
+            onKeyDown={(e) => { if (e.key === 'Escape') setGavetaAberta(false); }}>
             <div className="jg-cab"><b>oimpresso</b><button className="jg-menu" aria-label="Fechar menu" onClick={() => setGavetaAberta(false)}>✕</button></div>
-            <button className="jg-item ativo" onClick={() => { setVendo('conversa'); setGavetaAberta(false); }}><Ic.chat tamanho={20} /><span>Conversa com a Jana</span></button>
+            <button ref={primeiroDaGaveta} className="jg-item ativo" aria-current="page" onClick={() => { setVendo('conversa'); setGavetaAberta(false); }}><Ic.chat tamanho={20} /><span>Conversa com a Jana</span></button>
             {resumo && (
               <button className="jg-item" onClick={() => { setVendo('historico'); setGavetaAberta(false); }}><Ic.check tamanho={20} /><span>Decisões tomadas</span></button>
             )}
@@ -195,17 +222,26 @@ export function Assistente({ online, voltar, aoAbrir, resumo, gaveta }: { online
           {msgs.map((m, i) => (
             <div key={i} className={'ch-msg ' + m.de + (m.falhou ? ' falhou' : '')}>
               <span>{m.texto}</span>
-              {temVoz && m.de === 'jana' && !m.falhou && i === msgs.length - 1 && (
-                <button type="button" className="ch-ouvir" onClick={() => (falando ? pararDeFalar() : lerEmVoz(m.texto))}>
-                  {falando ? 'Parar de ouvir' : 'Ouvir'}
-                </button>
+              {((m.desfazer && podeDesfazer({ status: 'aprovada', desfazer_ate: m.desfazer.ate })) || (temVoz && m.de === 'jana' && !m.falhou && i === msgs.length - 1)) && (
+                <div className="ch-msg-acoes">
+                  {m.desfazer && podeDesfazer({ status: 'aprovada', desfazer_ate: m.desfazer.ate }) && (
+                    <button type="button" className="ch-ouvir" disabled={!online || desfazendo} onClick={() => desfazerNaConversa(i, m.desfazer!.id)}>
+                      {desfazendo ? 'Desfazendo…' : 'Desfazer'}
+                    </button>
+                  )}
+                  {temVoz && m.de === 'jana' && !m.falhou && i === msgs.length - 1 && (
+                    <button type="button" className="ch-ouvir" onClick={() => (falando ? pararDeFalar() : lerEmVoz(m.texto))}>
+                      {falando ? 'Parar de ouvir' : 'Ouvir'}
+                    </button>
+                  )}
+                </div>
               )}
               {m.falhou && m.de === 'eu' ? <small>Não enviada</small> : m.criada_em && <small>{horaCurta(m.criada_em)}</small>}
             </div>
           ))}
           {atual && decisoes && (
             <CartaoDecisao key={atual.id} cartao={atual} motivos={decisoes.motivos_recusa} online={online} aoAbrir={aoAbrir}
-              aoDecidir={(m) => { setMsgs((x) => [...x, { de: 'jana', texto: m, criada_em: new Date().toISOString() }]); recarregar(); }} />
+              aoDecidir={(m, desfazer) => { setMsgs((x) => [...x, { de: 'jana', texto: m, criada_em: new Date().toISOString(), desfazer }]); recarregar(); }} />
           )}
           {esperando && <p className="ch-digitando" role="status">Jana está escrevendo…</p>}
           <div ref={fim} />

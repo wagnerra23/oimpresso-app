@@ -1045,5 +1045,12 @@ textarea.jd-texto { width: 100%; box-sizing: border-box; resize: vertical; }
 .ch-mic.ouvindo { background: var(--danger); color: #fff; animation: ch-pulso 1.2s ease-in-out infinite; }
 @keyframes ch-pulso { 50% { box-shadow: 0 0 0 6px color-mix(in oklch, var(--danger) 25%, transparent); } }
 @media (prefers-reduced-motion: reduce) { .ch-mic.ouvindo { animation: none; } }
-.ch-ouvir { align-self: flex-start; margin-top: 4px; min-height: 32px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--border); background: transparent; color: var(--text-dim); font: inherit; font-size: 12.5px; cursor: pointer; }
+.ch-ouvir { align-self: flex-start; margin-top: 4px; min-height: 40px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--border); background: transparent; color: var(--text-dim); font: inherit; font-size: 12.5px; cursor: pointer; }
 .ch-falando { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 13px; color: var(--text-dim); }
+/* QA: ação principal na linha de cima, as outras três lado a lado (o "Não" não fica sozinho). */
+.jd-acoes > .jd-btn { flex: 1 1 0; }
+.jd-acoes > .jd-principal { flex-basis: 100%; }
+.jd-feito { display: flex; gap: 10px; align-items: center; justify-content: space-between; padding: 10px 12px; border-radius: 12px; background: var(--accent-soft); font-size: 13px; }
+.jd-feito .jd-btn { flex: none; }
+.ch-msg-acoes { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
+.ch-msg-acoes .ch-ouvir { margin-top: 0; }
