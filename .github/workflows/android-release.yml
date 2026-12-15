@@ -1,7 +1,8 @@
 # Build de release Android (AAB assinado com a UPLOAD KEY).
 # A chave de assinatura definitiva fica no Google (Play App Signing).
 # Segredos do repo: ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD,
-# ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD, GOOGLE_SERVICES_JSON_BASE64 (FCM).
+# ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD. Sem Firebase (ADR 0428, [W] 2026-12-15 "Manter sem Firebase"):
+# GOOGLE_SERVICES_JSON_BASE64 nao e mais exigido; os avisos vao pelas notificacoes do app e pelo lembrete local.
 # Original da keystore: Vaultwarden. Nada disso vai para o git.
 name: android-release
 on:
@@ -66,12 +67,9 @@ jobs:
         run: |
           set -euo pipefail
           if [ -z "$GS_B64" ]; then
-            if [ "${{ inputs.sem_push }}" = "true" ]; then
-              echo "::warning::Build SEM push (sem_push=true). Nao promover para producao."
-              echo "BUILD SEM PUSH — nao promover para producao" >> "$GITHUB_STEP_SUMMARY"
-              exit 0
-            fi
-            echo "::error::GOOGLE_SERVICES_JSON_BASE64 vazio — push nao funcionaria"; exit 2
+            # ADR 0428: o app nao usa Firebase. Build de loja sem google-services.json e o caminho normal.
+            echo "Sem Firebase (ADR 0428): avisos pelas notificacoes do app e lembrete local." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
           fi
           echo "$GS_B64" | base64 -d > android/app/google-services.json
       - name: Keystore de upload
