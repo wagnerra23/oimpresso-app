@@ -592,6 +592,9 @@ const PAGAMENTOS: Array<{ id: number; descricao: string; valor: number; dias: nu
 ];
 
 // Tarefas de demonstração (API-CONTRATO-v1 §3). Urgente = atrasado (D11).
+const EQUIPE_TAREFAS = [
+  { id: 1, nome: 'Colaborador Demonstração' }, { id: 2, nome: 'Felipe Andrade' }, { id: 3, nome: 'Maiara Costa' }, { id: 4, nome: 'Luiz Souza' },
+];
 const TAREFAS = [
   { id: 'todo:15', origem: 'todo' as const, titulo: 'Ligar para o fornecedor de lona', subtitulo: 'ToDo · Compras', prazo: diaRel(-1), atrasado: true, grupo: 'atrasadas' as const },
   { id: 'ponto:31', origem: 'ponto' as const, titulo: 'Justificativa pendente — Consulta médica', subtitulo: 'Ponto · aguardando o gestor', prazo: diaRel(0), atrasado: false, grupo: 'hoje' as const },
@@ -1657,6 +1660,20 @@ export const demo = {
       const conta = (s: string) => itens.filter((p) => p.status === s).length;
       return r({ itens: itens.filter((p) => st === 'todos' || p.status === st), pagina: 1, tem_mais: false,
         contadores: { todos: itens.length, pendente: conta('pendente'), pago: conta('pago'), vencido: conta('vencido'), cancelado: conta('cancelado') } });
+    }
+    if (metodo === 'GET' && caminho === '/api/app/tarefas/responsaveis') {
+      return r({ responsaveis: EQUIPE_TAREFAS, eu: 1 });
+    }
+    if (metodo === 'POST' && caminho === '/api/app/tarefas') {
+      const b = (corpo ?? {}) as { titulo?: string; responsavel_id?: number | null; prazo?: string | null };
+      const titulo = String(b.titulo ?? '').trim();
+      if (titulo.length < 3) throw Object.assign(new Error('O título precisa ter pelo menos 3 letras.'), { status: 422 });
+      const quem = EQUIPE_TAREFAS.find((p) => p.id === (b.responsavel_id ?? 1)) ?? EQUIPE_TAREFAS[0];
+      const id = 'todo:' + (100 + TAREFAS.length);
+      const prazo = b.prazo ?? null;
+      TAREFAS.push({ id, origem: 'todo' as const, titulo, subtitulo: 'ToDo · pela Jana', prazo: prazo ?? diaRel(5), atrasado: false, grupo: 'semana' as const });
+      return r({ id, titulo, responsavel: quem.nome, prazo,
+        mensagem: `Tarefa criada: ${titulo}${b.responsavel_id ? ` — para ${quem.nome}` : ''}.` });
     }
     if (metodo === 'GET' && caminho.startsWith('/api/app/tarefas')) {
       const origem = (caminho.match(/origem=(\w+)/) || [])[1] || 'todas';

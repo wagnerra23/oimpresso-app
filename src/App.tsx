@@ -210,6 +210,7 @@ export function App() {
       case 'equipe': return <Equipe voltar={voltar} />;
       case 'oficina': return <OrdensServico avisar={avisar} voltar={voltar} online={online} />;
       case 'assistente': return <Assistente online={online} voltar={voltar} aoAbrir={abrirLigado} resumo={dono.current}
+        verTarefas={temArea('tarefas') ? () => abrir('tarefas') : undefined}
         gaveta={voltar ? undefined : { itens: itensDaGaveta(navRef.current), aoIr: (id) => irPara(id as Aba) }} />;
       case 'pagamentos': return <Pagamentos avisar={avisar} voltar={voltar} />;
       case 'ponto': return <Ponto avisar={avisar} online={online} voltar={voltar} />;

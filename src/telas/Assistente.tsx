@@ -8,6 +8,7 @@ import { api, ErroApi, type MensagemChat, type PainelInicio, type RegistroLigado
 import { reais } from './Pedidos';
 import { CartaoDecisao, cartoesDeHoje, erroDaDecisao, useCartoesJana } from './DecisaoJana';
 import { agendarResumoDaJana, estadoDoLembrete } from '../lembreteJana';
+import { CartaoMinhasTarefas, CartaoNovaTarefa, pedeMinhasTarefas, pedidoDeTarefa, type RascunhoTarefa } from './TarefasNaConversa';
 import { HistoricoJana, podeDesfazer } from './HistoricoJana';
 import { useVoltar } from '../voltar';
 import { calar, erroDaVoz, falar, ouvir, pararDeOuvir, vozDisponivel } from '../voz';
@@ -16,7 +17,7 @@ import { Ic } from '../icones';
 /** Destino da gaveta (☰): as outras telas do app, quando a Jana é a casa e a barra de baixo some (D17). */
 export interface ItemGaveta { id: string; label: string; Icone: (p: { tamanho?: number }) => ReactNode }
 
-const SUGESTOES = ['Como vejo meus pedidos?', 'E a produção?', 'Financeiro do mês', 'Ajuda'];
+const SUGESTOES = ['Minhas tarefas', 'Nova tarefa', 'Como vejo meus pedidos?', 'E a produção?', 'Financeiro do mês', 'Ajuda'];
 const BOAS_VINDAS = 'Olá! Sou a Jana, a assistente do oimpresso. Como posso ajudar?';
 
 const saudar = (h: number) => (h < 12 ? 'Bom dia' : h < 18 ? 'Boa tarde' : 'Boa noite');
@@ -40,6 +41,20 @@ export const horaCurta = (iso: string) => {
   return Number.isNaN(d.getTime()) ? '' : `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 };
 /** O botão do campo: microfone com o campo vazio (como no WhatsApp), enviar com texto, parar enquanto ouve. */
+type PainelTarefa = { tipo: 'nova'; rascunho: RascunhoTarefa; chave: number } | { tipo: 'minhas'; chave: number };
+
+/** O que a Jana faz com o texto, quando é sobre tarefas: o que ela diz e qual cartão abre. Null = vai ao modelo. */
+export function acaoDeTarefa(texto: string): { fala: string; painel: PainelTarefa } | null {
+  const chave = Date.now();
+  if (/^nova tarefa\.?$/i.test(texto.trim())) {
+    return { fala: 'Qual é a tarefa? Escreva no cartão e escolha para quem.', painel: { tipo: 'nova', rascunho: { titulo: '', responsavel: null, prazo: null }, chave } };
+  }
+  const r = pedidoDeTarefa(texto);
+  if (r) return { fala: r.titulo ? 'Confere a tarefa e toque em Criar tarefa.' : 'Qual é a tarefa? Escreva no cartão e escolha para quem.', painel: { tipo: 'nova', rascunho: r, chave } };
+  if (pedeMinhasTarefas(texto)) return { fala: 'Estas são as suas tarefas abertas.', painel: { tipo: 'minhas', chave } };
+  return null;
+}
+
 /** Resposta da Jana depois de pedir o lembrete diário. */
 export function textoDoLembrete(r: 'ativo' | 'negado' | 'indisponivel', hora: string | null): string {
   if (r === 'ativo') return `Pronto. Todo dia às ${hora} te lembro de ver o que precisa de você. Decisão nova aparece nas notificações do app.`;
@@ -67,7 +82,7 @@ export function mensagemDeErro(e: unknown): string {
   return e instanceof Error && e.message ? e.message : 'Não foi possível enviar.';
 }
 
-export function Assistente({ online, voltar, aoAbrir, resumo, gaveta }: { online: boolean; voltar?: ReactNode; aoAbrir?: (l: RegistroLigado) => void;
+export function Assistente({ online, voltar, aoAbrir, resumo, gaveta, verTarefas }: { online: boolean; voltar?: ReactNode; aoAbrir?: (l: RegistroLigado) => void; verTarefas?: () => void;
   /** Dono (D17): a abertura é o resumo do dia no lugar da saudação. */ resumo?: boolean;
   /** Na aba da Jana a barra de baixo some (como no app do Claude) e a navegação vai para a gaveta do ☰. */
   gaveta?: { itens: ItemGaveta[]; aoIr: (id: string) => void } }) {
@@ -126,6 +141,8 @@ export function Assistente({ online, voltar, aoAbrir, resumo, gaveta }: { online
     return () => window.clearInterval(t);
   }, [temDesfazer]);
   const [texto, setTexto] = useState('');
+  const [painel, setPainel] = useState<PainelTarefa | null>(null);
+  const falaDaJana = (t: string) => setMsgs((x) => [...x, { de: 'jana', texto: t, criada_em: new Date().toISOString() }]);
   const [esperando, setEsperando] = useState(false);
   const [carregando, setCarregando] = useState(conversaId !== null);
   const fim = useRef<HTMLDivElement>(null);
@@ -158,12 +175,20 @@ export function Assistente({ online, voltar, aoAbrir, resumo, gaveta }: { online
     if (!conversaId) return;
     api.conversaChat(conversaId).then((c) => setMsgs(c.mensagens)).catch(() => {}).finally(() => setCarregando(false));
   }, []);
-  useEffect(() => { fim.current?.scrollIntoView({ block: 'end' }); }, [msgs, esperando]);
+  useEffect(() => { fim.current?.scrollIntoView({ block: 'end' }); }, [msgs, esperando, painel]);
 
   const enviar = async (bruto: string, porVoz = false) => {
     const t = bruto.trim();
     if (!podeEnviar(t, esperando, online)) return;
     const minha: Linha = { de: 'eu', texto: t, criada_em: new Date().toISOString() };
+    // Tarefas (pedido [W] 2026-12-15): entendidas aqui, por regra; a Jana só mostra o cartão (ADR 0440).
+    const acao = acaoDeTarefa(t);
+    if (acao) {
+      setMsgs((m) => [...m.filter((x) => !x.falhou), minha, { de: 'jana', texto: acao.fala, criada_em: new Date().toISOString() }]);
+      setTexto(''); setPainel(acao.painel);
+      if (porVoz) lerEmVoz(acao.fala);
+      return;
+    }
     setMsgs((m) => [...m.filter((x) => !x.falhou), minha]);
     setTexto(''); setEsperando(true);
     try {
@@ -252,6 +277,13 @@ export function Assistente({ online, voltar, aoAbrir, resumo, gaveta }: { online
           {atual && decisoes && (
             <CartaoDecisao key={atual.id} cartao={atual} motivos={decisoes.motivos_recusa} online={online} aoAbrir={aoAbrir}
               aoDecidir={(m, desfazer) => { setMsgs((x) => [...x, { de: 'jana', texto: m, criada_em: new Date().toISOString(), desfazer }]); recarregar(); }} />
+          )}
+          {painel?.tipo === 'nova' && (
+            <CartaoNovaTarefa key={painel.chave} rascunho={painel.rascunho} online={online}
+              aoCriar={(m) => { setPainel(null); falaDaJana(m); }} aoCancelar={() => { setPainel(null); falaDaJana('Tudo bem, não criei a tarefa.'); }} />
+          )}
+          {painel?.tipo === 'minhas' && (
+            <CartaoMinhasTarefas key={painel.chave} online={online} aoConcluir={falaDaJana} verTodas={verTarefas} />
           )}
           {esperando && <p className="ch-digitando" role="status">Jana está escrevendo…</p>}
           <div ref={fim} />

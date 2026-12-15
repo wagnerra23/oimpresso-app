@@ -186,6 +186,9 @@ export interface Tarefa {
   prazo: string | null; atrasado: boolean; grupo: GrupoTarefa;
 }
 export interface ListaTarefas { itens: Tarefa[]; contadores: Record<FiltroTarefas, number> }
+/** Tarefa nova pela conversa da Jana (contrato §3.2, ERP #12561). */
+export interface ResponsavelTarefa { id: number; nome: string }
+export interface TarefaCriada { id: string; titulo: string; responsavel: string | null; prazo: string | null; mensagem: string }
 
 /** Tela 28 · Detalhe da tarefa (D16, Onda A) — só ToDo. Contrato §3.1 (ERP #8556). Hoje o ToDo do
  *  Essentials não tem checklist (sempre []), nem cliente e origem (sempre null): a tela esconde o que vier vazio. */
@@ -1246,6 +1249,9 @@ export const api = {
   /** Só ToDo do próprio usuário (contrato §3). `id` é o número do ToDo, sem o prefixo "todo:". */
   tarefa: (id: string) => chamar<TarefaDetalhe>('GET', `/api/app/tarefas/todo/${id}`),
   concluirTodo: (id: string) => chamar<{ sucesso: boolean }>('POST', `/api/app/tarefas/todo/${id}/concluir`),
+  responsaveisTarefa: () => chamar<{ responsaveis: ResponsavelTarefa[]; eu: number }>('GET', '/api/app/tarefas/responsaveis'),
+  criarTarefa: (corpo: { titulo: string; responsavel_id: number | null; prazo: string | null }) =>
+    chamar<TarefaCriada>('POST', '/api/app/tarefas', corpo),
   // Lembrete de ponto (ADR 0423, sessão PUSH — PR #8457 no ERP).
   registrarPush: (t: string, plataforma: 'android' | 'ios') =>
     chamar<{ ativo: boolean }>('POST', '/ponto/api/push/dispositivo', { token: t, plataforma }),
