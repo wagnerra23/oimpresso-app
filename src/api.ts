@@ -542,6 +542,24 @@ export interface MensagemChat { de: 'eu' | 'jana'; texto: string; /** ISO com ho
 export interface RespostaChat { conversa_id: string; resposta: MensagemChat }
 export interface ConversaChat { conversa_id: string; mensagens: MensagemChat[] }
 
+/** Decisões da Jana (cartões do motor) no app — contrato tela-25-decisoes-da-jana.md (ERP #12555). Só o dono recebe;
+ *  os outros levam 403 sem_permissao e o app esconde o bloco. Aprovar manda o `hash` do texto que o dono viu. */
+export type TipoLigado = 'cliente' | 'titulo' | 'venda' | 'os' | 'produto' | 'caixa' | string;
+export interface RegistroLigado { tipo: TipoLigado; id: number; rotulo: string; valor: number | null }
+export interface MensagemDoCartao {
+  status: 'pronto' | 'registro' | 'dispensada' | 'erro' | string;
+  motivo?: string | null; canal?: string; texto?: string; hash?: string; limite?: number;
+  destinatario?: { nome: string; celular: string | null };
+}
+export interface CartaoJana {
+  id: number; titulo: string; acao: string; cliente: string | null; cliente_id: number | null; rs_em_jogo: number;
+  aviso: 'imediato' | 'resumo' | 'lista' | null; mensagem: MensagemDoCartao | null; ligadas?: RegistroLigado[];
+  detalhe?: { quantidade: number | null; maior_atraso_dias: number | null };
+}
+export interface CartoesJana { cartoes: CartaoJana[]; hoje: number; total: number; envio_ligado: boolean; motivos_recusa: Array<{ chave: string; rotulo: string }> }
+export type DecisaoJana = 'aprovar' | 'parquear' | 'recusar';
+export interface CorpoDecisao { decisao: DecisaoJana; preparado_hash?: string | null; mensagem?: string | null; motivo_tipo?: string | null; motivo?: string | null }
+
 /** Tela 04 · Orçamentos (D16, Onda A). Contrato §2.1 (ERP #8555), 20 por página. `validade` e `area_m2`
  *  saem sempre null hoje (o ERP não guarda); a tela esconde os dois quando vêm null. */
 export type StatusOrcamento = 'rascunho' | 'enviado' | 'aprovado' | 'convertido';
@@ -1172,6 +1190,9 @@ export const api = {
   /** Tela 25 (ERP #8596). Sem conversa_id, o ERP abre uma conversa nova. Erros: 403 · 404 (conversa de outro) · 422 · 429. */
   enviarChat: (mensagem: string, conversa_id: string | null) => chamar<RespostaChat>('POST', '/api/app/chat', { mensagem, conversa_id }),
   conversaChat: (id: string) => chamar<ConversaChat>('GET', `/api/app/chat/${encodeURIComponent(id)}`),
+  /** Decisões da Jana (ERP #12555). 403 sem_permissao (não é dono) · 404 · 422 decisao (hash velho) / validacao. */
+  cartoesJana: () => chamar<CartoesJana>('GET', '/api/app/motor/cartoes'),
+  decidirJana: (id: number, corpo: CorpoDecisao) => chamar<{ ok: true; status: string; mensagem: string }>('POST', `/api/app/motor/${id}/decidir`, corpo),
   /** Novo lançamento (tela 06). 201 { id } (200 na repetição da chave) · 422 { erro: "validacao", campos } ·
    *  422 idempotencia_conflito · 409 em_andamento · 403 sem_permissao. `chave` = Idempotency-Key da tentativa. */
   criarLancamento: (corpo: NovoLancamento, chave: string) =>

@@ -18,8 +18,8 @@ const PAPEL: Record<PapelPessoa, string> = { cliente: 'Cliente', fornecedor: 'Fo
 const iniciais = (nome: string) => nome.split(/\s+/).filter(Boolean).slice(0, 2).map((p) => p[0]).join('').toUpperCase();
 const letra = (nome: string) => nome.normalize('NFD').replace(/[̀-ͯ]/g, '').charAt(0).toUpperCase() || '#';
 
-export function Pessoas({ voltar, avisar }: { voltar?: ReactNode; avisar: (texto: string, tom?: 'ok' | 'warn' | 'erro') => void }) {
-  const [aberto, setAberto] = useState<number | null>(null);
+export function Pessoas({ voltar, avisar, abrirId }: { voltar?: ReactNode; avisar: (texto: string, tom?: 'ok' | 'warn' | 'erro') => void; /** Abre direto a ficha (vindo de um cartão da Jana). */ abrirId?: number }) {
+  const [aberto, setAberto] = useState<number | null>(abrirId ?? null);
   const [cadastro, setCadastro] = useState(false);
   const [nova, setNova] = useState(false);
   useVoltar(aberto !== null, () => setAberto(null));

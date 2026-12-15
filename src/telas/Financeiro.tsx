@@ -28,7 +28,7 @@ const VAZIO: Record<AbaFinanceiro, string> = {
 /** Cartão do lançamento: botão quando o detalhe está ligado, senão só leitura. */
 const Cartao = LANCAMENTO_ACOES ? 'button' : 'article';
 
-export function Financeiro({ voltar, avisar }: { voltar?: ReactNode; avisar?: (texto: string, tom?: 'ok' | 'warn' | 'erro') => void }) {
+export function Financeiro({ voltar, avisar, abrirId }: { voltar?: ReactNode; avisar?: (texto: string, tom?: 'ok' | 'warn' | 'erro') => void; /** Abre direto o lançamento (vindo de um cartão da Jana). */ abrirId?: number }) {
   const [aba, setAba] = useState<AbaFinanceiro>('receber');
   // Com o filtro avançado ligado, as abas viram caixas de seleção (dá para juntar, ex.: A pagar + Pagas).
   const [situacoes, setSituacoes] = useState<Situacao[]>(['a_receber']);
@@ -40,7 +40,7 @@ export function Financeiro({ voltar, avisar }: { voltar?: ReactNode; avisar?: (t
   const [filtros, setFiltros] = useState<FiltrosFinanceiro>(FILTROS_VAZIOS);
   const [filtrando, setFiltrando] = useState(false);
   const [novo, setNovo] = useState(false);
-  const [aberto, setAberto] = useState<number | null>(null);
+  const [aberto, setAberto] = useState<number | null>(abrirId ?? null);
   useVoltar(aberto !== null, () => fecharDetalhe());
   const [vista, setVista] = useState<'lancamentos' | 'recorrencias'>('lancamentos');
   useVoltar(filtrando, () => setFiltrando(false));

@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState, type ReactElement, type React
 import { Network } from '@capacitor/network';
 import { SplashScreen } from '@capacitor/splash-screen';
 import { App as AppNativo } from '@capacitor/app';
-import { api, carregarToken, DEMO, houveFalhaDeLeitura, precisaDestravar, quandoExpirar, type Area } from './api';
+import { api, carregarToken, DEMO, houveFalhaDeLeitura, precisaDestravar, quandoExpirar, type Area, type RegistroLigado } from './api';
 import { renovarLembrete } from './push';
 import { limparIcone } from './badge';
 import { useTemaDoCelular } from './tema';
@@ -59,6 +59,9 @@ export function App() {
   // Card "Estoque" do Início abre a tela 05 já em "Baixo estoque"; pelo Mais abre em "Todos".
   const [estoqueFiltro, setEstoqueFiltro] = useState<'todos' | 'baixo'>('todos');
   const [nav, setNav] = useState<Navegacao | null>(null);
+  // Registro ligado a um cartão da Jana: abre a ficha da pessoa ou o lançamento na tela do próprio app.
+  // Qualquer outra navegação limpa (senão abrir Pessoas pelo menu reabriria a ficha do cartão).
+  const [abrirId, setAbrirId] = useState<number | undefined>(undefined);
   const navRef = useRef<Navegacao>(NAV_PADRAO);
   navRef.current = nav ?? NAV_PADRAO;
   // Só vai para área liberada; o Ponto mora na barra (colaborador) ou dentro de Mais (ERP).
@@ -66,7 +69,7 @@ export function App() {
     const n = navRef.current;
     if (!n.abas.includes(a)) return;
     if (sub && !n.modulosMais.includes(sub) && sub !== 'menu') return;
-    setAba(a); setSubMais(sub);
+    setAba(a); setSubMais(sub); setAbrirId(undefined);
   }, []);
   /** Abre um módulo onde ele estiver: na barra (aba) ou dentro de Mais (a tela 30 decide). */
   const abrir = useCallback((m: Aba) => {
@@ -75,6 +78,12 @@ export function App() {
     else if (n.modulosMais.includes(m as SubMais)) irPara('mais', m as SubMais);
   }, [irPara]);
   const abrirPonto = useCallback(() => abrir('ponto'), [abrir]);
+  const temArea = (m: SubMais) => navRef.current.abas.includes(m as Aba) || navRef.current.modulosMais.includes(m);
+  const abrirLigado = useCallback((l: RegistroLigado) => {
+    const destino: SubMais | null = l.tipo === 'cliente' ? 'pessoas' : l.tipo === 'titulo' ? 'financeiro' : null;
+    if (!destino || !temArea(destino)) return;
+    abrir(destino); setAbrirId(l.id);
+  }, [abrir]);
   // Áreas liberadas pelo ERP (D6): a tela 30 só oferece o que o usuário pode usar.
   const [areas, setAreas] = useState<Area[]>([]);
   const [online, setOnline] = useState(true);
@@ -175,18 +184,18 @@ export function App() {
       case 'tarefas': return <Tarefas avisar={avisar} abrirPonto={abrirPonto} abrir={tarefaPendente} aoAbrir={limparTarefaPendente} voltar={voltar} />;
       case 'pedidos': return <Pedidos voltar={voltar} avisar={avisar} online={online} />;
       case 'producao': return <Producao voltar={voltar} avisar={avisar} online={online} />;
-      case 'pessoas': return <Pessoas avisar={avisar} voltar={voltar} />;
+      case 'pessoas': return <Pessoas key={abrirId ?? 'lista'} avisar={avisar} voltar={voltar} abrirId={abrirId} />;
       case 'orcamentos': return <Orcamentos voltar={voltar} avisar={avisar} online={online} />;
       case 'estoque': return <Estoque filtroInicial={estoqueFiltro} voltar={voltar} />;
       case 'produtos': return <Produtos avisar={avisar} voltar={voltar} />;
-      case 'financeiro': return <Financeiro voltar={voltar} avisar={avisar} />;
+      case 'financeiro': return <Financeiro key={abrirId ?? 'lista'} voltar={voltar} avisar={avisar} abrirId={abrirId} />;
       case 'fiscal': return <Fiscal voltar={voltar} />;
       case 'relatorios': return <Relatorios voltar={voltar} />;
       case 'dashboard': return <Dashboard irParaPedidos={() => abrir('pedidos')} irParaProducao={() => abrir('producao')} voltar={voltar} />;
       case 'ponto_gestor': return <FilaGestor avisar={avisar} voltar={voltar} />;
       case 'equipe': return <Equipe voltar={voltar} />;
       case 'oficina': return <OrdensServico avisar={avisar} voltar={voltar} online={online} />;
-      case 'assistente': return <Assistente online={online} voltar={voltar} />;
+      case 'assistente': return <Assistente online={online} voltar={voltar} aoAbrir={abrirLigado} />;
       case 'pagamentos': return <Pagamentos avisar={avisar} voltar={voltar} />;
       case 'ponto': return <Ponto avisar={avisar} online={online} voltar={voltar} />;
       // P5 · atendimento
@@ -216,9 +225,10 @@ export function App() {
         {nav && aba === 'inicio' && <Inicio avisar={avisar} irParaPonto={abrirPonto} irParaPedidos={() => abrir('pedidos')} irParaTarefas={() => abrir('tarefas')}
           irParaEstoque={n.modulosMais.includes('estoque') || n.abas.includes('estoque') ? () => { setEstoqueFiltro('baixo'); abrir('estoque'); } : undefined}
           abrirDestino={(tipo, id) => (tipo === 'ponto' ? abrirPonto() : tipo === 'tarefa' ? abrirTarefa(id) : tipo === 'producao' ? abrir('producao')
-            : tipo === 'pedido' ? abrir('pedidos') : irPara('mais'))} />}
+            : tipo === 'pedido' ? abrir('pedidos') : irPara('mais'))}
+          irParaJana={temArea('assistente') ? () => abrir('assistente') : undefined} aoAbrir={abrirLigado} online={online} />}
         {nav && aba !== 'inicio' && aba !== 'mais' && tela(aba)}
-        {nav && aba === 'mais' && subMais === null && <Mais abrir={(x) => { setEstoqueFiltro('todos'); setSubMais(x); }} modulos={n.modulosMais}
+        {nav && aba === 'mais' && subMais === null && <Mais abrir={(x) => { setEstoqueFiltro('todos'); setAbrirId(undefined); setSubMais(x); }} modulos={n.modulosMais}
           aoPersonalizar={n.personalizavel ? () => setSubMais('menu') : undefined} />}
         {nav && aba === 'mais' && subMais !== null && tela(subMais, <VoltarMais aoVoltar={() => setSubMais(null)} />)}
       </div>

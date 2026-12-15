@@ -4,7 +4,8 @@
 // da Jana, não como erro; 429 = mais de 60 mensagens por minuto (mesmo teto da web).
 // A conversa vale enquanto o app está aberto (conversa_id em memória); reabrir a tela recarrega pelo GET.
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { api, ErroApi, type MensagemChat } from '../api';
+import { api, ErroApi, type MensagemChat, type RegistroLigado } from '../api';
+import { CartaoDecisao, cartoesDeHoje, useCartoesJana } from './DecisaoJana';
 
 const SUGESTOES = ['Como vejo meus pedidos?', 'E a produção?', 'Financeiro do mês', 'Ajuda'];
 const BOAS_VINDAS = 'Olá! Sou a Jana, a assistente do oimpresso. Como posso ajudar?';
@@ -31,7 +32,11 @@ export function mensagemDeErro(e: unknown): string {
   return e instanceof Error && e.message ? e.message : 'Não foi possível enviar.';
 }
 
-export function Assistente({ online, voltar }: { online: boolean; voltar?: ReactNode }) {
+export function Assistente({ online, voltar, aoAbrir }: { online: boolean; voltar?: ReactNode; aoAbrir?: (l: RegistroLigado) => void }) {
+  // Decisões da Jana (só o dono recebe): ela traz uma por vez para a conversa, como no chat web.
+  const { dados: decisoes, recarregar } = useCartoesJana(online);
+  const fila = decisoes ? cartoesDeHoje(decisoes.cartoes) : [];
+  const atual = fila[0] ?? null;
   const [msgs, setMsgs] = useState<Linha[]>([]);
   const [texto, setTexto] = useState('');
   const [esperando, setEsperando] = useState(false);
@@ -78,6 +83,9 @@ export function Assistente({ online, voltar }: { online: boolean; voltar?: React
       <div className="oi-scroll">
         <div className="ch-lista" role="log" aria-live="polite" aria-label="Conversa com a Jana">
           <div className="ch-msg jana"><span>{BOAS_VINDAS}</span></div>
+          {fila.length > 0 && (
+            <div className="ch-msg jana"><span>{fila.length === 1 ? 'Tem 1 coisa que precisa de você hoje.' : `Tem ${fila.length} coisas que precisam de você hoje. Vamos uma por vez.`}</span></div>
+          )}
           {carregando && <p className="p4-legal">Carregando a conversa…</p>}
           {msgs.map((m, i) => (
             <div key={i} className={'ch-msg ' + m.de + (m.falhou ? ' falhou' : '')}>
@@ -85,6 +93,10 @@ export function Assistente({ online, voltar }: { online: boolean; voltar?: React
               {m.falhou && m.de === 'eu' ? <small>Não enviada</small> : m.criada_em && <small>{horaCurta(m.criada_em)}</small>}
             </div>
           ))}
+          {atual && decisoes && (
+            <CartaoDecisao key={atual.id} cartao={atual} motivos={decisoes.motivos_recusa} online={online} aoAbrir={aoAbrir}
+              aoDecidir={(m) => { setMsgs((x) => [...x, { de: 'jana', texto: m, criada_em: new Date().toISOString() }]); recarregar(); }} />
+          )}
           {esperando && <p className="ch-digitando" role="status">Jana está escrevendo…</p>}
           <div ref={fim} />
         </div>

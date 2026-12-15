@@ -417,6 +417,25 @@ function calcularOrcamentoDemo(it: Record<string, unknown>, campo: (k: string, m
 
 // Lançamentos de demonstração (tela 06), como o protótipo. Partes fictícias; `dias`, `emi` (emissão) e `venda`
 // viram data dentro do handler. Competência = mês da emissão. Contas: 1 movimento, 2 caixa, 3 recebíveis.
+/** Decisões da Jana na demo: cobrança da Clínica Vita (título 902 vencido) e lembrete ao Restaurante 88 (903). */
+const MOTIVOS_RECUSA_DEMO = [
+  { chave: 'ja_pagou', rotulo: 'Cliente já pagou' }, { chave: 'ja_falei', rotulo: 'Já falei com ele' },
+  { chave: 'valor_errado', rotulo: 'Valor errado' }, { chave: 'nao_cobrar', rotulo: 'Não cobrar este cliente' }, { chave: 'outro', rotulo: 'Outro motivo' },
+];
+const CARTOES_JANA = [
+  { id: 7001, titulo: 'Cobrar Clínica Vita', acao: 'cobrar_cliente', cliente: 'Clínica Vita', cliente_id: 10, rs_em_jogo: 1260, aviso: 'imediato' as const,
+    mensagem: { status: 'pronto', canal: 'WhatsApp', destinatario: { nome: 'Clínica Vita', celular: '(••) •••••-0002' }, limite: 1000, hash: 'demo-hash-7001',
+      texto: 'Olá, Clínica Vita! Tudo bem? Passando para lembrar do Pedido #0044 (placas), que venceu há 7 dias: R$ 1.260,00.\n\nSe já pagou, por favor desconsidere esta mensagem.' },
+    ligadas: [{ tipo: 'cliente', id: 10, rotulo: 'Cliente: Clínica Vita', valor: null }, { tipo: 'titulo', id: 902, rotulo: 'Título', valor: 1260 }],
+    detalhe: { quantidade: 1, maior_atraso_dias: 7 } },
+  { id: 7002, titulo: 'Lembrar Restaurante 88 do vencimento', acao: 'lembrar_antes_vencimento', cliente: 'Restaurante 88', cliente_id: 14, rs_em_jogo: 2315, aviso: 'resumo' as const,
+    mensagem: { status: 'pronto', canal: 'WhatsApp', destinatario: { nome: 'Restaurante 88', celular: '(••) •••••-0005' }, limite: 1000, hash: 'demo-hash-7002',
+      texto: 'Olá, Restaurante 88! O Pedido #0046 (etiquetas), de R$ 2.315,00, vence em 3 dias. O Pix é o mesmo de sempre. Qualquer dúvida, é só chamar.' },
+    ligadas: [{ tipo: 'cliente', id: 14, rotulo: 'Cliente: Restaurante 88', valor: null }, { tipo: 'titulo', id: 903, rotulo: 'Título', valor: 2315 }],
+    detalhe: { quantidade: 1, maior_atraso_dias: null } },
+];
+const decididasDemo = new Set<number>();
+
 const LANCAMENTOS = [
   { id: 901, tipo: 'receber', descricao: 'Pedido #0043 · fachada ACM', parte: 'Papelaria Sol', dias: 0, emi: -20, venda: -22, valor: 7840, pago: false,
     forma: 'Boleto', conta: 1, nf: '1290', nosso: '00012345', plano: '1.1.01', doc: 'PED-0043/1', exc: false },
@@ -1208,6 +1227,29 @@ export const demo = {
     }
     if (metodo === 'GET' && caminho.startsWith('/api/app/chat/')) {
       return r({ conversa_id: 'demo-1', mensagens: conversaDemo });
+    }
+    // Decisões da Jana (cartões do motor): só o perfil ERP sem "gestor" é dono na demo.
+    if (metodo === 'GET' && caminho === '/api/app/motor/cartoes') {
+      if (perfilDemo !== 'erp' || semVendas) throw Object.assign(new Error('Só o dono da empresa decide as tarefas da Jana.'), { status: 403, codigo: 'sem_permissao' });
+      const cartoes = CARTOES_JANA.filter((c) => !decididasDemo.has(c.id));
+      return r({ cartoes, hoje: cartoes.filter((c) => c.aviso === 'imediato' || c.aviso === 'resumo').length, total: cartoes.length,
+        envio_ligado: true, motivos_recusa: MOTIVOS_RECUSA_DEMO });
+    }
+    if (metodo === 'POST' && /^\/api\/app\/motor\/\d+\/decidir$/.test(caminho)) {
+      const id = Number(caminho.split('/')[4]);
+      const c = CARTOES_JANA.find((x) => x.id === id && !decididasDemo.has(x.id));
+      if (!c) throw Object.assign(new Error('Esta decisão não existe mais.'), { status: 404, codigo: 'nao_encontrado' });
+      const { decisao, preparado_hash, motivo_tipo } = (corpo ?? {}) as { decisao?: string; preparado_hash?: string; motivo_tipo?: string };
+      if (decisao === 'aprovar' && c.mensagem?.hash && preparado_hash !== c.mensagem.hash) {
+        throw Object.assign(new Error('A mensagem mudou desde que você abriu. Confira o texto novo antes de aprovar.'), { status: 422, codigo: 'decisao' });
+      }
+      if (decisao === 'recusar' && !motivo_tipo) throw Object.assign(new Error('Recusar pede um motivo: é ele que ensina o motor.'), { status: 422, codigo: 'decisao' });
+      await espera(500);
+      decididasDemo.add(id);
+      return r({ ok: true, status: decisao === 'aprovar' ? 'aprovada' : decisao === 'parquear' ? 'parqueada' : 'recusada', mensagem:
+        decisao === 'aprovar' ? 'Aprovada. A mensagem sai na próxima rodada, em alguns minutos.'
+          : decisao === 'parquear' ? 'Parqueada. Volta a aparecer daqui a uma semana se ainda fizer sentido.'
+            : 'Recusada. A Jana guarda o motivo para não propor de novo.' });
     }
     // P4 · orçamento rápido (antes do GET /orcamentos, que pega qualquer caminho que começa igual).
     if (metodo === 'GET' && caminho === '/api/app/orcamentos/materiais') return r({ itens: MATERIAIS_ORC });
