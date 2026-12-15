@@ -592,6 +592,14 @@ const PAGAMENTOS: Array<{ id: number; descricao: string; valor: number; dias: nu
 ];
 
 // Tarefas de demonstração (API-CONTRATO-v1 §3). Urgente = atrasado (D11).
+/** Como o ERP diz quando sai (MotorController::quandoSai): "amanhã às 09:00". */
+function quandoSaiDemo(iso: string): string {
+  const d = new Date(iso); const h = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  const hoje = new Date(); const dia = (x: Date) => x.toDateString();
+  if (dia(d) === dia(hoje)) return `hoje às ${h}`;
+  if (dia(d) === dia(new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate() + 1))) return `amanhã às ${h}`;
+  return `${['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'][d.getDay()]}, ${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')} às ${h}`;
+}
 const EQUIPE_TAREFAS = [
   { id: 1, nome: 'Colaborador Demonstração' }, { id: 2, nome: 'Felipe Andrade' }, { id: 3, nome: 'Maiara Costa' }, { id: 4, nome: 'Luiz Souza' },
 ];
@@ -1277,7 +1285,7 @@ export const demo = {
       const id = Number(caminho.split('/')[4]);
       const c = CARTOES_JANA.find((x) => x.id === id && !decididasDemo.has(x.id));
       if (!c) throw Object.assign(new Error('Esta decisão não existe mais.'), { status: 404, codigo: 'nao_encontrado' });
-      const { decisao, preparado_hash, motivo_tipo } = (corpo ?? {}) as { decisao?: string; preparado_hash?: string; motivo_tipo?: string };
+      const { decisao, preparado_hash, motivo_tipo, enviar_em } = (corpo ?? {}) as { decisao?: string; preparado_hash?: string; motivo_tipo?: string; enviar_em?: string | null };
       if (decisao === 'aprovar' && c.mensagem?.hash && preparado_hash !== c.mensagem.hash) {
         throw Object.assign(new Error('A mensagem mudou desde que você abriu. Confira o texto novo antes de aprovar.'), { status: 422, codigo: 'decisao' });
       }
@@ -1286,7 +1294,7 @@ export const demo = {
       decididasDemo.add(id);
       const agoraMs = Date.now();
       historicoDemo.unshift({ ...c, status: decisao === 'aprovar' ? 'aprovada' : decisao === 'parquear' ? 'parqueada' : 'recusada', motivo: null,
-        decidida_em: new Date(agoraMs).toISOString(), desfazer_ate: decisao === 'aprovar' ? new Date(agoraMs + 5 * 60e3).toISOString() : null,
+        decidida_em: new Date(agoraMs).toISOString(), desfazer_ate: decisao === 'aprovar' ? (enviar_em ? new Date(enviar_em).toISOString() : new Date(agoraMs + 5 * 60e3).toISOString()) : null,
         estado: decisao === 'aprovar'
           ? { chave: 'janela', rotulo: 'Aprovada: dá para desfazer', detalhe: null, proximo: 'Sai na próxima rodada, em alguns minutos.', precisa_de_voce: false }
           : decisao === 'parquear'
@@ -1294,7 +1302,7 @@ export const demo = {
             : { chave: 'recusada', rotulo: 'Recusada', detalhe: null, proximo: 'O motivo fica guardado para o motor aprender.', precisa_de_voce: false } });
       return r({ ok: true, status: decisao === 'aprovar' ? 'aprovada' : decisao === 'parquear' ? 'parqueada' : 'recusada',
         desfazer_ate: decisao === 'aprovar' ? historicoDemo[0].desfazer_ate : null, mensagem:
-        decisao === 'aprovar' ? 'Aprovada. A mensagem sai na próxima rodada, em alguns minutos.'
+        decisao === 'aprovar' ? (enviar_em ? `Aprovada. A mensagem sai ${quandoSaiDemo(enviar_em)}, no horário de envio. Dá para desfazer até lá.` : 'Aprovada. A mensagem sai na próxima rodada, em alguns minutos.')
           : decisao === 'parquear' ? 'Parqueada. Volta a aparecer daqui a uma semana se ainda fizer sentido.'
             : 'Recusada. A Jana guarda o motivo para não propor de novo.' });
     }

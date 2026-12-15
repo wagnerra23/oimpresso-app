@@ -1,7 +1,7 @@
 // Regras do cartão de decisão da Jana no app (contrato tela-25-decisoes-da-jana.md, ERP #12555).
 import { describe, expect, it } from 'vitest';
 import { ErroApi, type CartaoJana } from '../api';
-import { cartoesDeHoje, corpoDaDecisao, erroDaDecisao, podeAprovar } from './DecisaoJana';
+import { cartoesDeHoje, corpoDaDecisao, erroDaDecisao, horaValida, isoComFuso, paraCampo, podeAprovar, proximoDiaUtil9h } from './DecisaoJana';
 
 const cartao = (x: Partial<CartaoJana> = {}): CartaoJana => ({
   id: 1, titulo: 'Cobrar cliente', acao: 'cobrar_cliente', cliente: 'Cliente', cliente_id: 10, rs_em_jogo: 100, aviso: 'imediato',
@@ -44,5 +44,32 @@ describe('erroDaDecisao', () => {
     expect(erroDaDecisao(new ErroApi(404, 'nao_encontrado', 'x'))).toMatch(/já foi tomada/);
     expect(erroDaDecisao(new ErroApi(429, '', 'Too Many Attempts.'))).toMatch(/Espere um minuto/);
     expect(erroDaDecisao(new ErroApi(422, 'decisao', 'A mensagem mudou.'))).toBe('A mensagem mudou.');
+  });
+});
+
+describe('agendar o envio (mandar depois, ERP #12562)', () => {
+  it('sugere o próximo dia útil às 9h: amanhã, ou segunda quando cai no fim de semana', () => {
+    const terca = new Date(2026, 11, 15, 14, 0); // ter 15/12
+    expect(proximoDiaUtil9h(terca).rotulo).toBe('Amanhã às 9h');
+    expect(paraCampo(proximoDiaUtil9h(terca).quando)).toBe('2026-12-16T09:00');
+    const sexta = new Date(2026, 11, 18, 14, 0);
+    expect(proximoDiaUtil9h(sexta).rotulo).toBe('Segunda às 9h');
+    expect(paraCampo(proximoDiaUtil9h(sexta).quando)).toBe('2026-12-21T09:00');
+  });
+
+  it('a hora vale só depois de agora e até 7 dias', () => {
+    const agora = new Date(2026, 11, 15, 14, 0);
+    expect(horaValida('2026-12-16T09:00', agora)).toBe(true);
+    expect(horaValida('2026-12-15T13:00', agora)).toBe(false);
+    expect(horaValida('2026-12-23T09:00', agora)).toBe(false);
+    expect(horaValida('', agora)).toBe(false);
+  });
+
+  it('o corpo do aprovar leva a hora com fuso; sem hora, nada muda', () => {
+    const iso = isoComFuso(new Date(2026, 11, 16, 9, 0));
+    expect(iso).toMatch(/^2026-12-16T09:00:00[+-]\d{2}:\d{2}$/);
+    const c = { id: 1, mensagem: { status: 'pronto', texto: 'Oi', hash: 'h' } } as unknown as Parameters<typeof corpoDaDecisao>[0];
+    expect(corpoDaDecisao(c, 'aprovar', { texto: 'Oi', enviar_em: iso })).toEqual({ decisao: 'aprovar', preparado_hash: 'h', mensagem: null, enviar_em: iso });
+    expect(corpoDaDecisao(c, 'aprovar', { texto: 'Oi' })).toEqual({ decisao: 'aprovar', preparado_hash: 'h', mensagem: null });
   });
 });

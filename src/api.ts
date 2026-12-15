@@ -567,7 +567,8 @@ export interface DecisaoFeita extends CartaoJana {
   status: 'aprovada' | 'parqueada' | 'recusada'; motivo: string | null; decidida_em: string | null; desfazer_ate: string | null; estado: EstadoDecisao | null;
 }
 export interface HistoricoJana { decisoes: DecisaoFeita[]; dias: 7 | 30 }
-export interface CorpoDecisao { decisao: DecisaoJana; preparado_hash?: string | null; mensagem?: string | null; motivo_tipo?: string | null; motivo?: string | null }
+export interface CorpoDecisao { decisao: DecisaoJana; preparado_hash?: string | null; mensagem?: string | null; motivo_tipo?: string | null; motivo?: string | null;
+  /** Mandar depois (ERP #12562): ISO com fuso, até 7 dias; só com aprovar. */ enviar_em?: string | null }
 
 /** Tela 04 · Orçamentos (D16, Onda A). Contrato §2.1 (ERP #8555), 20 por página. `validade` e `area_m2`
  *  saem sempre null hoje (o ERP não guarda); a tela esconde os dois quando vêm null. */
