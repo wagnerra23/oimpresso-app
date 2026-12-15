@@ -4,11 +4,25 @@
 // da Jana, não como erro; 429 = mais de 60 mensagens por minuto (mesmo teto da web).
 // A conversa vale enquanto o app está aberto (conversa_id em memória); reabrir a tela recarrega pelo GET.
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { api, ErroApi, type MensagemChat, type RegistroLigado } from '../api';
+import { api, ErroApi, type MensagemChat, type PainelInicio, type RegistroLigado } from '../api';
+import { reais } from './Pedidos';
 import { CartaoDecisao, cartoesDeHoje, useCartoesJana } from './DecisaoJana';
 
 const SUGESTOES = ['Como vejo meus pedidos?', 'E a produção?', 'Financeiro do mês', 'Ajuda'];
 const BOAS_VINDAS = 'Olá! Sou a Jana, a assistente do oimpresso. Como posso ajudar?';
+
+const saudar = (h: number) => (h < 12 ? 'Bom dia' : h < 18 ? 'Boa tarde' : 'Boa noite');
+/** Abertura da Jana para o dono (D17): o resumo do dia que estava no Início, em uma fala. Só o que o painel trouxe. */
+export function resumoDoDia(p: PainelInicio, hora: number): string {
+  const partes: string[] = [];
+  if (p.faturado_hoje) partes.push(`faturamos ${reais(p.faturado_hoje.valor)} até agora (ontem ${reais(p.faturado_hoje.ontem)})`);
+  const k = p.kpis;
+  if (k.pedidos_ativos !== null) partes.push(`${k.pedidos_ativos} ${k.pedidos_ativos === 1 ? 'pedido ativo' : 'pedidos ativos'}${k.pedidos_atrasados ? `, ${k.pedidos_atrasados} ${k.pedidos_atrasados === 1 ? 'atrasado' : 'atrasados'}` : ''}`);
+  if (k.estoque_baixo) partes.push(`${k.estoque_baixo} ${k.estoque_baixo === 1 ? 'item' : 'itens'} com estoque baixo`);
+  if (p.financeiro) partes.push(`${reais(p.financeiro.a_receber)} a receber e ${reais(p.financeiro.a_pagar)} a pagar`);
+  const ola = `${saudar(hora)}${p.usuario ? `, ${p.usuario.split(/\s+/)[0]}` : ''}!`;
+  return partes.length ? `${ola} Hoje: ${partes.join('; ')}.` : `${ola} Como posso ajudar?`;
+}
 
 /** Conversa da sessão do app: sobrevive a sair e voltar da tela, não a fechar o app. */
 let conversaId: string | null = null;
@@ -32,7 +46,13 @@ export function mensagemDeErro(e: unknown): string {
   return e instanceof Error && e.message ? e.message : 'Não foi possível enviar.';
 }
 
-export function Assistente({ online, voltar, aoAbrir }: { online: boolean; voltar?: ReactNode; aoAbrir?: (l: RegistroLigado) => void }) {
+export function Assistente({ online, voltar, aoAbrir, resumo }: { online: boolean; voltar?: ReactNode; aoAbrir?: (l: RegistroLigado) => void;
+  /** Dono (D17): a abertura é o resumo do dia no lugar da saudação. */ resumo?: boolean }) {
+  const [abertura, setAbertura] = useState(BOAS_VINDAS);
+  useEffect(() => {
+    if (!resumo) return;
+    api.inicio().then((p) => setAbertura(resumoDoDia(p, new Date().getHours()))).catch(() => {});
+  }, [resumo]);
   // Decisões da Jana (só o dono recebe): ela traz uma por vez para a conversa, como no chat web.
   const { dados: decisoes, recarregar } = useCartoesJana(online);
   const fila = decisoes ? cartoesDeHoje(decisoes.cartoes) : [];
@@ -75,14 +95,14 @@ export function Assistente({ online, voltar, aoAbrir }: { online: boolean; volta
         <div className="p4-head-row" style={{ gap: 4 }}>
           {voltar}
           <div style={{ flex: 1, minWidth: 0 }}>
-            <div className="p4-rotulo">Jana · assistente do oimpresso</div>
-            <div className="pd-titulo">Assistente</div>
+            <div className="p4-rotulo">Assistente do oimpresso</div>
+            <div className="pd-titulo">Jana</div>
           </div>
         </div>
       </div>
       <div className="oi-scroll">
         <div className="ch-lista" role="log" aria-live="polite" aria-label="Conversa com a Jana">
-          <div className="ch-msg jana"><span>{BOAS_VINDAS}</span></div>
+          <div className="ch-msg jana"><span>{abertura}</span></div>
           {fila.length > 0 && (
             <div className="ch-msg jana"><span>{fila.length === 1 ? 'Tem 1 coisa que precisa de você hoje.' : `Tem ${fila.length} coisas que precisam de você hoje. Vamos uma por vez.`}</span></div>
           )}

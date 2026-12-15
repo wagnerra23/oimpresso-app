@@ -16,7 +16,7 @@ import { Producao } from './telas/Producao';
 import { idDoTodo, Tarefas } from './telas/Tarefas';
 import { Mais, MODULOS, VoltarMais, type SubMais } from './telas/Mais';
 import { PerfilMenu } from './telas/PerfilMenu';
-import { montarNavegacao, MODULOS_BARRA, NAV_PADRAO, type Aba, type Navegacao } from './navegacao';
+import { abrirNaJana, montarNavegacao, MODULOS_BARRA, NAV_PADRAO, type Aba, type Navegacao } from './navegacao';
 import { Pessoas } from './telas/Pessoas';
 import { Orcamentos } from './telas/Orcamentos';
 import { Relatorios } from './telas/Relatorios';
@@ -44,7 +44,7 @@ type Toast = { texto: string; tom: 'ok' | 'warn' | 'erro' } | null;
 /** Ícone e rótulo de cada aba. Qualquer módulo de MODULOS pode virar aba pela tela 30. */
 const ABAS: Array<{ id: Aba; label: string; Icone: (p: { tamanho?: number }) => ReactElement }> = [
   { id: 'inicio', label: 'Início', Icone: Ic.inicio },
-  ...MODULOS.filter((m) => MODULOS_BARRA.includes(m.id as Aba)).map((m) => ({ id: m.id as Aba, label: m.label, Icone: m.Icone })),
+  ...MODULOS.filter((m) => MODULOS_BARRA.includes(m.id as Aba)).map((m) => ({ id: m.id as Aba, label: m.id === 'assistente' ? 'Jana' : m.label, Icone: m.Icone })),
   { id: 'mais', label: 'Mais', Icone: Ic.mais },
 ];
 
@@ -125,10 +125,18 @@ export function App() {
 
   // Navegação montada com NAV_PADRAO porque o /inicio falhou: tentar de novo quando o app voltar.
   const navProvisoria = useRef(false);
+  // D17: dono abre na Jana (ela no lugar de Tarefas na barra). Dono = quem recebe a lista de decisões (403 para os outros).
+  const dono = useRef(false);
+  const comJana = (n: Navegacao) => (dono.current ? abrirNaJana(n) : n);
   const carregarNav = useCallback(() => {
     // Áreas liberadas e onde abrir (D6). Falha = navegação padrão, para não travar o app.
     api.inicio()
-      .then((p) => { navProvisoria.current = false; setAreas(p.areas); return montarNavegacao(p.perfil, p.areas, p.abre_em, p.barra ?? null); })
+      .then(async (p) => {
+        navProvisoria.current = false; setAreas(p.areas);
+        const base = montarNavegacao(p.perfil, p.areas, p.abre_em, p.barra ?? null);
+        if (p.perfil === 'erp' && p.areas.includes('assistente')) dono.current = await api.cartoesJana().then(() => true, () => false);
+        return comJana(base);
+      })
       .catch(() => { navProvisoria.current = true; return NAV_PADRAO; })
       .then((n) => { navRef.current = n; setNav(n); setAba(n.casa); setSubMais(null); });
   }, []);
@@ -174,7 +182,7 @@ export function App() {
   // Tela 30: grava no ERP (`[]` = padrão) e remonta a barra com o que o servidor devolveu. O usuário continua em Meu menu.
   const salvarBarra = async (modulos: Area[]) => {
     const r = await api.salvarBarra(modulos);
-    const nv = montarNavegacao('erp', areas, 'inicio', r.barra);
+    const nv = comJana(montarNavegacao('erp', areas, 'inicio', r.barra));
     navRef.current = nv; setNav(nv); setAba('mais'); setSubMais('menu');
   };
 
@@ -195,7 +203,7 @@ export function App() {
       case 'ponto_gestor': return <FilaGestor avisar={avisar} voltar={voltar} />;
       case 'equipe': return <Equipe voltar={voltar} />;
       case 'oficina': return <OrdensServico avisar={avisar} voltar={voltar} online={online} />;
-      case 'assistente': return <Assistente online={online} voltar={voltar} aoAbrir={abrirLigado} />;
+      case 'assistente': return <Assistente online={online} voltar={voltar} aoAbrir={abrirLigado} resumo={dono.current} />;
       case 'pagamentos': return <Pagamentos avisar={avisar} voltar={voltar} />;
       case 'ponto': return <Ponto avisar={avisar} online={online} voltar={voltar} />;
       // P5 · atendimento
