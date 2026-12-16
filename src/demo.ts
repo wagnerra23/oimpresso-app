@@ -366,6 +366,8 @@ const PESSOAS: PessoaDemo[] = [
 
 // Notificações de demonstração (tela 16), como a API (#8557): texto null, só tarefa com destino.
 const NOTIFICACOES = [
+  // Aviso da Jana ao dono (ERP #12558, ADR 0428 — sem Firebase): no sino e aqui, abre a conversa.
+  { id: 'demo-jana-1', origem: 'IA', titulo: 'Jana: Nova decisão: Cobrar Ana Souza. Toque para ver.', texto: null, lida: false, min: 12, destino: { tipo: 'jana' as const, id: null } },
   { id: 'a1b2c3d4-0001', origem: 'TAR', titulo: 'Nova tarefa: Conferir arte do cardápio do Bistrô', texto: null, lida: false, min: 12, destino: { tipo: 'tarefa', id: 'todo:16' } },
   { id: 'a1b2c3d4-0002', origem: 'FIN', titulo: 'Fatura recorrente gerada para Clínica Vita', texto: null, lida: false, min: 60, destino: { tipo: null, id: null } },
   { id: 'a1b2c3d4-0003', origem: 'IA', titulo: 'A Jana terminou o resumo do dia', texto: null, lida: false, min: 180, destino: { tipo: null, id: null } },
@@ -417,6 +419,39 @@ function calcularOrcamentoDemo(it: Record<string, unknown>, campo: (k: string, m
 
 // Lançamentos de demonstração (tela 06), como o protótipo. Partes fictícias; `dias`, `emi` (emissão) e `venda`
 // viram data dentro do handler. Competência = mês da emissão. Contas: 1 movimento, 2 caixa, 3 recebíveis.
+/** Decisões da Jana na demo: cobrança da Clínica Vita (título 902 vencido) e lembrete ao Restaurante 88 (903). */
+const MOTIVOS_RECUSA_DEMO = [
+  { chave: 'ja_pagou', rotulo: 'Cliente já pagou' }, { chave: 'ja_falei', rotulo: 'Já falei com ele' },
+  { chave: 'valor_errado', rotulo: 'Valor errado' }, { chave: 'nao_cobrar', rotulo: 'Não cobrar este cliente' }, { chave: 'outro', rotulo: 'Outro motivo' },
+];
+const CARTOES_JANA = [
+  { id: 7001, titulo: 'Cobrar Clínica Vita', acao: 'cobrar_cliente', cliente: 'Clínica Vita', cliente_id: 10, rs_em_jogo: 1260, aviso: 'imediato' as const,
+    mensagem: { status: 'pronto', canal: 'WhatsApp', destinatario: { nome: 'Clínica Vita', celular: '(••) •••••-0002' }, limite: 1000, hash: 'demo-hash-7001',
+      texto: 'Olá, Clínica Vita! Tudo bem? Passando para lembrar do Pedido #0044 (placas), que venceu há 7 dias: R$ 1.260,00.\n\nSe já pagou, por favor desconsidere esta mensagem.' },
+    ligadas: [{ tipo: 'cliente', id: 10, rotulo: 'Cliente: Clínica Vita', valor: null }, { tipo: 'titulo', id: 902, rotulo: 'Título', valor: 1260 }],
+    detalhe: { quantidade: 1, maior_atraso_dias: 7 } },
+  { id: 7002, titulo: 'Lembrar Restaurante 88 do vencimento', acao: 'lembrar_antes_vencimento', cliente: 'Restaurante 88', cliente_id: 14, rs_em_jogo: 2315, aviso: 'resumo' as const,
+    mensagem: { status: 'pronto', canal: 'WhatsApp', destinatario: { nome: 'Restaurante 88', celular: '(••) •••••-0005' }, limite: 1000, hash: 'demo-hash-7002',
+      texto: 'Olá, Restaurante 88! O Pedido #0046 (etiquetas), de R$ 2.315,00, vence em 3 dias. O Pix é o mesmo de sempre. Qualquer dúvida, é só chamar.' },
+    ligadas: [{ tipo: 'cliente', id: 14, rotulo: 'Cliente: Restaurante 88', valor: null }, { tipo: 'titulo', id: 903, rotulo: 'Título', valor: 2315 }],
+    detalhe: { quantidade: 1, maior_atraso_dias: null } },
+];
+const decididasDemo = new Set<number>();
+/** Histórico da demo: o que foi decidido nesta sessão + três decisões antigas. */
+const historicoDemo: Array<Record<string, unknown>> = [];
+const DECISOES_ANTIGAS = (agora: number) => [
+  { id: 6901, titulo: 'Cobrar Papelaria Sol', acao: 'cobrar_cliente', cliente: 'Papelaria Sol', cliente_id: 11, rs_em_jogo: 980, aviso: 'imediato', mensagem: null,
+    ligadas: [{ tipo: 'cliente', id: 11, rotulo: 'Cliente: Papelaria Sol', valor: null }], status: 'aprovada', motivo: null, desfazer_ate: null,
+    decidida_em: new Date(agora - 26 * 3600e3).toISOString(),
+    estado: { chave: 'resolvido', rotulo: 'Resolvido', detalhe: 'Entrou o pagamento depois da mensagem.', proximo: 'Nada a fazer: o motor acompanha.', precisa_de_voce: false } },
+  { id: 6902, titulo: 'Lembrar Gráfica Norte do vencimento', acao: 'lembrar_antes_vencimento', cliente: 'Gráfica Norte', cliente_id: 12, rs_em_jogo: 1450, aviso: 'resumo', mensagem: null,
+    ligadas: [], status: 'aprovada', motivo: null, desfazer_ate: null, decidida_em: new Date(agora - 3 * 86400e3).toISOString(),
+    estado: { chave: 'enviada', rotulo: 'Esperando o cliente', detalhe: 'Mensagem entregue no WhatsApp.', proximo: 'Nada a fazer: o motor acompanha.', precisa_de_voce: false } },
+  { id: 6903, titulo: 'Cobrar Auto Center Leme', acao: 'cobrar_cliente', cliente: 'Auto Center Leme', cliente_id: 13, rs_em_jogo: 640, aviso: 'resumo', mensagem: null,
+    ligadas: [], status: 'recusada', motivo: 'Já combinei com ele', desfazer_ate: null, decidida_em: new Date(agora - 12 * 86400e3).toISOString(),
+    estado: { chave: 'recusada', rotulo: 'Recusada', detalhe: 'Já combinei com ele', proximo: 'Este cliente fica sem esta ação até 29/12/2026.', precisa_de_voce: false } },
+];
+
 const LANCAMENTOS = [
   { id: 901, tipo: 'receber', descricao: 'Pedido #0043 · fachada ACM', parte: 'Papelaria Sol', dias: 0, emi: -20, venda: -22, valor: 7840, pago: false,
     forma: 'Boleto', conta: 1, nf: '1290', nosso: '00012345', plano: '1.1.01', doc: 'PED-0043/1', exc: false },
@@ -557,6 +592,17 @@ const PAGAMENTOS: Array<{ id: number; descricao: string; valor: number; dias: nu
 ];
 
 // Tarefas de demonstração (API-CONTRATO-v1 §3). Urgente = atrasado (D11).
+/** Como o ERP diz quando sai (MotorController::quandoSai): "amanhã às 09:00". */
+function quandoSaiDemo(iso: string): string {
+  const d = new Date(iso); const h = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  const hoje = new Date(); const dia = (x: Date) => x.toDateString();
+  if (dia(d) === dia(hoje)) return `hoje às ${h}`;
+  if (dia(d) === dia(new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate() + 1))) return `amanhã às ${h}`;
+  return `${['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'][d.getDay()]}, ${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')} às ${h}`;
+}
+const EQUIPE_TAREFAS = [
+  { id: 1, nome: 'Colaborador Demonstração' }, { id: 2, nome: 'Felipe Andrade' }, { id: 3, nome: 'Maiara Costa' }, { id: 4, nome: 'Luiz Souza' },
+];
 const TAREFAS = [
   { id: 'todo:15', origem: 'todo' as const, titulo: 'Ligar para o fornecedor de lona', subtitulo: 'ToDo · Compras', prazo: diaRel(-1), atrasado: true, grupo: 'atrasadas' as const },
   { id: 'ponto:31', origem: 'ponto' as const, titulo: 'Justificativa pendente — Consulta médica', subtitulo: 'Ponto · aguardando o gestor', prazo: diaRel(0), atrasado: false, grupo: 'hoje' as const },
@@ -1209,6 +1255,57 @@ export const demo = {
     if (metodo === 'GET' && caminho.startsWith('/api/app/chat/')) {
       return r({ conversa_id: 'demo-1', mensagens: conversaDemo });
     }
+    // Decisões da Jana (cartões do motor): só o perfil ERP sem "gestor" é dono na demo.
+    if (metodo === 'GET' && caminho === '/api/app/motor/cartoes') {
+      if (perfilDemo !== 'erp' || semVendas) throw Object.assign(new Error('Só o dono da empresa decide as tarefas da Jana.'), { status: 403, codigo: 'sem_permissao' });
+      const cartoes = CARTOES_JANA.filter((c) => !decididasDemo.has(c.id));
+      return r({ cartoes, hoje: cartoes.filter((c) => c.aviso === 'imediato' || c.aviso === 'resumo').length, total: cartoes.length,
+        envio_ligado: true, hora_resumo: '07:30', motivos_recusa: MOTIVOS_RECUSA_DEMO });
+    }
+    if (metodo === 'GET' && caminho.startsWith('/api/app/motor/historico')) {
+      if (perfilDemo !== 'erp' || semVendas) throw Object.assign(new Error('Só o dono da empresa decide as tarefas da Jana.'), { status: 403, codigo: 'sem_permissao' });
+      const dias = caminho.endsWith('dias=30') ? 30 : 7;
+      const agoraMs = Date.now();
+      const decisoes = [...historicoDemo, ...DECISOES_ANTIGAS(agoraMs)]
+        .filter((d) => agoraMs - new Date(String(d.decidida_em)).getTime() <= dias * 86400e3);
+      return r({ decisoes, dias });
+    }
+    if (metodo === 'POST' && /^\/api\/app\/motor\/\d+\/desfazer$/.test(caminho)) {
+      const id = Number(caminho.split('/')[4]);
+      const i = historicoDemo.findIndex((d) => d.id === id);
+      const ate = i >= 0 ? historicoDemo[i].desfazer_ate : null;
+      if (i < 0 || !ate || new Date(String(ate)).getTime() <= Date.now()) {
+        throw Object.assign(new Error('O tempo para desfazer acabou. A ação segue na próxima rodada.'), { status: 422, codigo: 'decisao' });
+      }
+      historicoDemo.splice(i, 1);
+      decididasDemo.delete(id);
+      return r({ ok: true, mensagem: 'Desfeito. O cartão voltou para você decidir; nada saiu.' });
+    }
+    if (metodo === 'POST' && /^\/api\/app\/motor\/\d+\/decidir$/.test(caminho)) {
+      const id = Number(caminho.split('/')[4]);
+      const c = CARTOES_JANA.find((x) => x.id === id && !decididasDemo.has(x.id));
+      if (!c) throw Object.assign(new Error('Esta decisão não existe mais.'), { status: 404, codigo: 'nao_encontrado' });
+      const { decisao, preparado_hash, motivo_tipo, enviar_em } = (corpo ?? {}) as { decisao?: string; preparado_hash?: string; motivo_tipo?: string; enviar_em?: string | null };
+      if (decisao === 'aprovar' && c.mensagem?.hash && preparado_hash !== c.mensagem.hash) {
+        throw Object.assign(new Error('A mensagem mudou desde que você abriu. Confira o texto novo antes de aprovar.'), { status: 422, codigo: 'decisao' });
+      }
+      if (decisao === 'recusar' && !motivo_tipo) throw Object.assign(new Error('Recusar pede um motivo: é ele que ensina o motor.'), { status: 422, codigo: 'decisao' });
+      await espera(500);
+      decididasDemo.add(id);
+      const agoraMs = Date.now();
+      historicoDemo.unshift({ ...c, status: decisao === 'aprovar' ? 'aprovada' : decisao === 'parquear' ? 'parqueada' : 'recusada', motivo: null,
+        decidida_em: new Date(agoraMs).toISOString(), desfazer_ate: decisao === 'aprovar' ? (enviar_em ? new Date(enviar_em).toISOString() : new Date(agoraMs + 5 * 60e3).toISOString()) : null,
+        estado: decisao === 'aprovar'
+          ? { chave: 'janela', rotulo: 'Aprovada: dá para desfazer', detalhe: null, proximo: 'Sai na próxima rodada, em alguns minutos.', precisa_de_voce: false }
+          : decisao === 'parquear'
+            ? { chave: 'parqueada', rotulo: 'Parqueada', detalhe: null, proximo: 'Volta a aparecer daqui a uma semana se ainda fizer sentido.', precisa_de_voce: false }
+            : { chave: 'recusada', rotulo: 'Recusada', detalhe: null, proximo: 'O motivo fica guardado para o motor aprender.', precisa_de_voce: false } });
+      return r({ ok: true, status: decisao === 'aprovar' ? 'aprovada' : decisao === 'parquear' ? 'parqueada' : 'recusada',
+        desfazer_ate: decisao === 'aprovar' ? historicoDemo[0].desfazer_ate : null, mensagem:
+        decisao === 'aprovar' ? (enviar_em ? `Aprovada. A mensagem sai ${quandoSaiDemo(enviar_em)}, no horário de envio. Dá para desfazer até lá.` : 'Aprovada. A mensagem sai na próxima rodada, em alguns minutos.')
+          : decisao === 'parquear' ? 'Parqueada. Volta a aparecer daqui a uma semana se ainda fizer sentido.'
+            : 'Recusada. A Jana guarda o motivo para não propor de novo.' });
+    }
     // P4 · orçamento rápido (antes do GET /orcamentos, que pega qualquer caminho que começa igual).
     if (metodo === 'GET' && caminho === '/api/app/orcamentos/materiais') return r({ itens: MATERIAIS_ORC });
     if (metodo === 'POST' && caminho === '/api/app/orcamentos/calcular') {
@@ -1571,6 +1668,20 @@ export const demo = {
       const conta = (s: string) => itens.filter((p) => p.status === s).length;
       return r({ itens: itens.filter((p) => st === 'todos' || p.status === st), pagina: 1, tem_mais: false,
         contadores: { todos: itens.length, pendente: conta('pendente'), pago: conta('pago'), vencido: conta('vencido'), cancelado: conta('cancelado') } });
+    }
+    if (metodo === 'GET' && caminho === '/api/app/tarefas/responsaveis') {
+      return r({ responsaveis: EQUIPE_TAREFAS, eu: 1 });
+    }
+    if (metodo === 'POST' && caminho === '/api/app/tarefas') {
+      const b = (corpo ?? {}) as { titulo?: string; responsavel_id?: number | null; prazo?: string | null };
+      const titulo = String(b.titulo ?? '').trim();
+      if (titulo.length < 3) throw Object.assign(new Error('O título precisa ter pelo menos 3 letras.'), { status: 422 });
+      const quem = EQUIPE_TAREFAS.find((p) => p.id === (b.responsavel_id ?? 1)) ?? EQUIPE_TAREFAS[0];
+      const id = 'todo:' + (100 + TAREFAS.length);
+      const prazo = b.prazo ?? null;
+      TAREFAS.push({ id, origem: 'todo' as const, titulo, subtitulo: 'ToDo · pela Jana', prazo: prazo ?? diaRel(5), atrasado: false, grupo: 'semana' as const });
+      return r({ id, titulo, responsavel: quem.nome, prazo,
+        mensagem: `Tarefa criada: ${titulo}${b.responsavel_id ? ` — para ${quem.nome}` : ''}.` });
     }
     if (metodo === 'GET' && caminho.startsWith('/api/app/tarefas')) {
       const origem = (caminho.match(/origem=(\w+)/) || [])[1] || 'todas';

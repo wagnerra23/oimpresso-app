@@ -186,6 +186,9 @@ export interface Tarefa {
   prazo: string | null; atrasado: boolean; grupo: GrupoTarefa;
 }
 export interface ListaTarefas { itens: Tarefa[]; contadores: Record<FiltroTarefas, number> }
+/** Tarefa nova pela conversa da Jana (contrato §3.2, ERP #12561). */
+export interface ResponsavelTarefa { id: number; nome: string }
+export interface TarefaCriada { id: string; titulo: string; responsavel: string | null; prazo: string | null; mensagem: string }
 
 /** Tela 28 · Detalhe da tarefa (D16, Onda A) — só ToDo. Contrato §3.1 (ERP #8556). Hoje o ToDo do
  *  Essentials não tem checklist (sempre []), nem cliente e origem (sempre null): a tela esconde o que vier vazio. */
@@ -542,6 +545,31 @@ export interface MensagemChat { de: 'eu' | 'jana'; texto: string; /** ISO com ho
 export interface RespostaChat { conversa_id: string; resposta: MensagemChat }
 export interface ConversaChat { conversa_id: string; mensagens: MensagemChat[] }
 
+/** Decisões da Jana (cartões do motor) no app — contrato tela-25-decisoes-da-jana.md (ERP #12555). Só o dono recebe;
+ *  os outros levam 403 sem_permissao e o app esconde o bloco. Aprovar manda o `hash` do texto que o dono viu. */
+export type TipoLigado = 'cliente' | 'titulo' | 'venda' | 'os' | 'produto' | 'caixa' | string;
+export interface RegistroLigado { tipo: TipoLigado; id: number; rotulo: string; valor: number | null }
+export interface MensagemDoCartao {
+  status: 'pronto' | 'registro' | 'dispensada' | 'erro' | string;
+  motivo?: string | null; canal?: string; texto?: string; hash?: string; limite?: number;
+  destinatario?: { nome: string; celular: string | null };
+}
+export interface CartaoJana {
+  id: number; titulo: string; acao: string; cliente: string | null; cliente_id: number | null; rs_em_jogo: number;
+  aviso: 'imediato' | 'resumo' | 'lista' | null; mensagem: MensagemDoCartao | null; ligadas?: RegistroLigado[];
+  detalhe?: { quantidade: number | null; maior_atraso_dias: number | null };
+}
+export interface CartoesJana { cartoes: CartaoJana[]; hoje: number; total: number; envio_ligado: boolean; /** HH:MM do resumo da manhã (ERP #12555); o app agenda nela o lembrete local. */ hora_resumo?: string; motivos_recusa: Array<{ chave: string; rotulo: string }> }
+export type DecisaoJana = 'aprovar' | 'parquear' | 'recusar';
+/** Histórico (ERP #12555, tela-25): o que o dono já decidiu, com o estado de agora. */
+export interface EstadoDecisao { chave: string; rotulo: string; detalhe: string | null; proximo: string; precisa_de_voce: boolean }
+export interface DecisaoFeita extends CartaoJana {
+  status: 'aprovada' | 'parqueada' | 'recusada'; motivo: string | null; decidida_em: string | null; desfazer_ate: string | null; estado: EstadoDecisao | null;
+}
+export interface HistoricoJana { decisoes: DecisaoFeita[]; dias: 7 | 30 }
+export interface CorpoDecisao { decisao: DecisaoJana; preparado_hash?: string | null; mensagem?: string | null; motivo_tipo?: string | null; motivo?: string | null;
+  /** Mandar depois (ERP #12562): ISO com fuso, até 7 dias; só com aprovar. */ enviar_em?: string | null }
+
 /** Tela 04 · Orçamentos (D16, Onda A). Contrato §2.1 (ERP #8555), 20 por página. `validade` e `area_m2`
  *  saem sempre null hoje (o ERP não guarda); a tela esconde os dois quando vêm null. */
 export type StatusOrcamento = 'rascunho' | 'enviado' | 'aprovado' | 'convertido';
@@ -597,7 +625,7 @@ export interface PainelInicio {
 
 /** Tela 16 · Notificações (D16, Onda A). Contrato §6.1 (ERP #8557): tabela notifications do Laravel (o sino da web),
  *  20 por página, da mais nova para a mais antiga. `texto` sai null hoje; só tarefa nova traz destino (id "todo:<n>"). */
-export type DestinoNotificacao = 'pedido' | 'orcamento' | 'tarefa' | 'ponto' | 'producao';
+export type DestinoNotificacao = 'pedido' | 'orcamento' | 'tarefa' | 'ponto' | 'producao' | 'jana';
 export interface Notificacao {
   id: string;
   /** Chip de origem: FIN, TAR, RH, CRM, IA, PAT, LOJ, DOC ou SIS (as sem cor própria saem em chip neutro). */
@@ -1172,6 +1200,11 @@ export const api = {
   /** Tela 25 (ERP #8596). Sem conversa_id, o ERP abre uma conversa nova. Erros: 403 · 404 (conversa de outro) · 422 · 429. */
   enviarChat: (mensagem: string, conversa_id: string | null) => chamar<RespostaChat>('POST', '/api/app/chat', { mensagem, conversa_id }),
   conversaChat: (id: string) => chamar<ConversaChat>('GET', `/api/app/chat/${encodeURIComponent(id)}`),
+  /** Decisões da Jana (ERP #12555). 403 sem_permissao (não é dono) · 404 · 422 decisao (hash velho) / validacao. */
+  cartoesJana: () => chamar<CartoesJana>('GET', '/api/app/motor/cartoes'),
+  historicoJana: (dias: 7 | 30) => chamar<HistoricoJana>('GET', `/api/app/motor/historico?dias=${dias}`),
+  desfazerJana: (id: number) => chamar<{ ok: true; mensagem: string }>('POST', `/api/app/motor/${id}/desfazer`),
+  decidirJana: (id: number, corpo: CorpoDecisao) => chamar<{ ok: true; status: string; mensagem: string; desfazer_ate?: string | null }>('POST', `/api/app/motor/${id}/decidir`, corpo),
   /** Novo lançamento (tela 06). 201 { id } (200 na repetição da chave) · 422 { erro: "validacao", campos } ·
    *  422 idempotencia_conflito · 409 em_andamento · 403 sem_permissao. `chave` = Idempotency-Key da tentativa. */
   criarLancamento: (corpo: NovoLancamento, chave: string) =>
@@ -1217,6 +1250,9 @@ export const api = {
   /** Só ToDo do próprio usuário (contrato §3). `id` é o número do ToDo, sem o prefixo "todo:". */
   tarefa: (id: string) => chamar<TarefaDetalhe>('GET', `/api/app/tarefas/todo/${id}`),
   concluirTodo: (id: string) => chamar<{ sucesso: boolean }>('POST', `/api/app/tarefas/todo/${id}/concluir`),
+  responsaveisTarefa: () => chamar<{ responsaveis: ResponsavelTarefa[]; eu: number }>('GET', '/api/app/tarefas/responsaveis'),
+  criarTarefa: (corpo: { titulo: string; responsavel_id: number | null; prazo: string | null }) =>
+    chamar<TarefaCriada>('POST', '/api/app/tarefas', corpo),
   // Lembrete de ponto (ADR 0423, sessão PUSH — PR #8457 no ERP).
   registrarPush: (t: string, plataforma: 'android' | 'ios') =>
     chamar<{ ativo: boolean }>('POST', '/ponto/api/push/dispositivo', { token: t, plataforma }),

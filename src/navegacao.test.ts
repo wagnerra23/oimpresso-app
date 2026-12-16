@@ -2,7 +2,7 @@
 // Os dois primeiros casos são as respostas que o teste do ERP (#8495) prova para revisor.ponto e para
 // um usuário de vendas; os demais são bordas da montagem.
 import { describe, expect, it } from 'vitest';
-import { escolhaValida, montarNavegacao, NAV_PADRAO } from './navegacao';
+import { abrirNaJana, escolhaValida, montarNavegacao, NAV_PADRAO } from './navegacao';
 
 describe('montarNavegacao', () => {
   it('colaborador (revisor.ponto): barra Ponto · Mais, abre no Ponto, Mais só com Conta', () => {
@@ -137,5 +137,38 @@ describe('montarNavegacao', () => {
   it('padrão (ERP sem resposta): as 5 abas de antes da D6', () => {
     expect(NAV_PADRAO.abas).toEqual(['inicio', 'tarefas', 'pedidos', 'producao', 'mais']);
     expect(NAV_PADRAO.modulosMais).toEqual(['pessoas', 'orcamentos', 'produtos', 'estoque', 'financeiro', 'fiscal', 'relatorios', 'dashboard', 'assistente', 'equipe', 'oficina', 'ponto_gestor', 'pagamentos', 'ponto', 'conta']);
+  });
+});
+
+describe('abrirNaJana (D17: dono abre na Jana, no lugar de Tarefas)', () => {
+  const AREAS = ['inicio', 'tarefas', 'pedidos', 'producao', 'pessoas', 'assistente', 'ponto', 'mais'] as const;
+  it('troca Tarefas pela Jana na barra, abre nela e manda Tarefas para Mais', () => {
+    const n = abrirNaJana(montarNavegacao('erp', [...AREAS], 'inicio'));
+    expect(n.abas).toEqual(['inicio', 'assistente', 'pedidos', 'producao', 'mais']);
+    expect(n.casa).toBe('assistente');
+    expect(n.modulosMais).toEqual(['tarefas', 'pessoas', 'ponto', 'conta']);
+    expect(n.modulosBarra).toEqual(['assistente', 'pedidos', 'producao']);
+  });
+  it('barra personalizada sem Tarefas: Jana entra depois do Início e o 4º módulo volta para Mais', () => {
+    const n = abrirNaJana(montarNavegacao('erp', [...AREAS], 'inicio', ['pedidos', 'pessoas', 'ponto']));
+    expect(n.abas).toEqual(['inicio', 'assistente', 'pedidos', 'pessoas', 'mais']);
+    expect(n.modulosMais).toContain('ponto');
+    expect(n.modulosMais).not.toContain('assistente');
+    expect(n.pontoNaBarra).toBe(false);
+  });
+  it('Jana já na barra: só abre nela; sem a área assistente, nada muda', () => {
+    const ja = abrirNaJana(montarNavegacao('erp', [...AREAS], 'inicio', ['assistente', 'pedidos']));
+    expect(ja.abas).toEqual(['inicio', 'assistente', 'pedidos', 'mais']);
+    expect(ja.casa).toBe('assistente');
+    const sem = montarNavegacao('erp', ['inicio', 'tarefas', 'mais'], 'inicio');
+    expect(abrirNaJana(sem)).toBe(sem);
+  });
+});
+
+describe('itensDaGaveta (a barra some na conversa da Jana)', () => {
+  it('lista as abas da barra menos a própria Jana, na mesma ordem', async () => {
+    const { itensDaGaveta } = await import('./App');
+    expect(itensDaGaveta({ abas: ['inicio', 'assistente', 'pedidos', 'producao', 'mais'] }).map((x) => x.id))
+      .toEqual(['inicio', 'pedidos', 'producao', 'mais']);
   });
 });

@@ -66,3 +66,22 @@ export function montarNavegacao(perfil: 'erp' | 'colaborador', areas: Area[], ab
 
 /** Sem resposta do ERP (rota ainda não publicada, por exemplo): mostra tudo, como antes da D6. */
 export const NAV_PADRAO = montarNavegacao('erp', ['inicio', 'tarefas', 'pedidos', 'producao', 'pessoas', 'orcamentos', 'produtos', 'estoque', 'financeiro', 'fiscal', 'relatorios', 'dashboard', 'assistente', 'equipe', 'oficina', 'pagamentos', 'ponto', 'ponto_gestor', 'mais'], 'inicio');
+
+/** Dono da empresa (decisão [W] 2026-12-15, D17): o app abre na conversa com a Jana, que entra na barra no lugar de
+ *  Tarefas (Tarefas vai para Mais). Se a barra personalizada (tela 30) não tem Tarefas, a Jana entra logo depois do
+ *  Início e o último módulo, se passar de 3, volta para Mais. Só quem recebe a lista de decisões é dono. */
+export function abrirNaJana(n: Navegacao): Navegacao {
+  if (!n.abas.includes('assistente') && !n.modulosMais.includes('assistente')) return n;
+  let modulos = n.abas.filter((a) => a !== 'inicio' && a !== 'mais');
+  const saem: Area[] = [];
+  if (!modulos.includes('assistente')) {
+    const i = modulos.indexOf('tarefas');
+    if (i >= 0) { modulos[i] = 'assistente'; saem.push('tarefas'); } else modulos = ['assistente', ...modulos];
+    while (modulos.length > MAX_BARRA) saem.push(modulos.pop()!);
+  }
+  const abas: Aba[] = [...(n.abas.includes('inicio') ? (['inicio'] as Aba[]) : []), ...modulos, 'mais'];
+  const ordemMais = [...MODULOS_BARRA, 'conta'] as string[];
+  const modulosMais = [...n.modulosMais.filter((m) => m !== 'assistente'), ...(saem as SubMais[])]
+    .sort((a, b) => ordemMais.indexOf(a) - ordemMais.indexOf(b));
+  return { ...n, abas, modulosMais, casa: 'assistente', pontoNaBarra: modulos.includes('ponto'), modulosBarra: modulos };
+}

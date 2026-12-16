@@ -5,8 +5,9 @@ import { useCallback, useEffect, useRef, useState, type ReactElement, type React
 import { Network } from '@capacitor/network';
 import { SplashScreen } from '@capacitor/splash-screen';
 import { App as AppNativo } from '@capacitor/app';
-import { api, carregarToken, DEMO, houveFalhaDeLeitura, precisaDestravar, quandoExpirar, type Area } from './api';
+import { api, carregarToken, DEMO, houveFalhaDeLeitura, precisaDestravar, quandoExpirar, type Area, type RegistroLigado } from './api';
 import { renovarLembrete } from './push';
+import { aoTocarLembreteDaJana } from './lembreteJana';
 import { limparIcone } from './badge';
 import { useTemaDoCelular } from './tema';
 import { Ic } from './icones';
@@ -16,7 +17,7 @@ import { Producao } from './telas/Producao';
 import { idDoTodo, Tarefas } from './telas/Tarefas';
 import { Mais, MODULOS, VoltarMais, type SubMais } from './telas/Mais';
 import { PerfilMenu } from './telas/PerfilMenu';
-import { montarNavegacao, MODULOS_BARRA, NAV_PADRAO, type Aba, type Navegacao } from './navegacao';
+import { abrirNaJana, montarNavegacao, MODULOS_BARRA, NAV_PADRAO, type Aba, type Navegacao } from './navegacao';
 import { Pessoas } from './telas/Pessoas';
 import { Orcamentos } from './telas/Orcamentos';
 import { Relatorios } from './telas/Relatorios';
@@ -41,10 +42,14 @@ import { Atendimento } from './telas/Atendimento';
 
 type Toast = { texto: string; tom: 'ok' | 'warn' | 'erro' } | null;
 
+/** O que a gaveta da Jana lista: as abas da barra, menos a própria Jana (a barra some na conversa). */
+export const itensDaGaveta = (n: { abas: Aba[] }) =>
+  n.abas.filter((a) => a !== 'assistente').map((a) => ABAS.find((x) => x.id === a)).filter((x): x is (typeof ABAS)[number] => !!x);
+
 /** Ícone e rótulo de cada aba. Qualquer módulo de MODULOS pode virar aba pela tela 30. */
 const ABAS: Array<{ id: Aba; label: string; Icone: (p: { tamanho?: number }) => ReactElement }> = [
   { id: 'inicio', label: 'Início', Icone: Ic.inicio },
-  ...MODULOS.filter((m) => MODULOS_BARRA.includes(m.id as Aba)).map((m) => ({ id: m.id as Aba, label: m.label, Icone: m.Icone })),
+  ...MODULOS.filter((m) => MODULOS_BARRA.includes(m.id as Aba)).map((m) => ({ id: m.id as Aba, label: m.id === 'assistente' ? 'Jana' : m.label, Icone: m.Icone })),
   { id: 'mais', label: 'Mais', Icone: Ic.mais },
 ];
 
@@ -59,6 +64,9 @@ export function App() {
   // Card "Estoque" do Início abre a tela 05 já em "Baixo estoque"; pelo Mais abre em "Todos".
   const [estoqueFiltro, setEstoqueFiltro] = useState<'todos' | 'baixo'>('todos');
   const [nav, setNav] = useState<Navegacao | null>(null);
+  // Registro ligado a um cartão da Jana: abre a ficha da pessoa ou o lançamento na tela do próprio app.
+  // Qualquer outra navegação limpa (senão abrir Pessoas pelo menu reabriria a ficha do cartão).
+  const [abrirId, setAbrirId] = useState<number | undefined>(undefined);
   const navRef = useRef<Navegacao>(NAV_PADRAO);
   navRef.current = nav ?? NAV_PADRAO;
   // Só vai para área liberada; o Ponto mora na barra (colaborador) ou dentro de Mais (ERP).
@@ -66,7 +74,7 @@ export function App() {
     const n = navRef.current;
     if (!n.abas.includes(a)) return;
     if (sub && !n.modulosMais.includes(sub) && sub !== 'menu') return;
-    setAba(a); setSubMais(sub);
+    setAba(a); setSubMais(sub); setAbrirId(undefined);
   }, []);
   /** Abre um módulo onde ele estiver: na barra (aba) ou dentro de Mais (a tela 30 decide). */
   const abrir = useCallback((m: Aba) => {
@@ -75,6 +83,12 @@ export function App() {
     else if (n.modulosMais.includes(m as SubMais)) irPara('mais', m as SubMais);
   }, [irPara]);
   const abrirPonto = useCallback(() => abrir('ponto'), [abrir]);
+  const temArea = (m: SubMais) => navRef.current.abas.includes(m as Aba) || navRef.current.modulosMais.includes(m);
+  const abrirLigado = useCallback((l: RegistroLigado) => {
+    const destino: SubMais | null = l.tipo === 'cliente' ? 'pessoas' : l.tipo === 'titulo' ? 'financeiro' : null;
+    if (!destino || !temArea(destino)) return;
+    abrir(destino); setAbrirId(l.id);
+  }, [abrir]);
   // Áreas liberadas pelo ERP (D6): a tela 30 só oferece o que o usuário pode usar.
   const [areas, setAreas] = useState<Area[]>([]);
   const [online, setOnline] = useState(true);
@@ -116,10 +130,18 @@ export function App() {
 
   // Navegação montada com NAV_PADRAO porque o /inicio falhou: tentar de novo quando o app voltar.
   const navProvisoria = useRef(false);
+  // D17: dono abre na Jana (ela no lugar de Tarefas na barra). Dono = quem recebe a lista de decisões (403 para os outros).
+  const dono = useRef(false);
+  const comJana = (n: Navegacao) => (dono.current ? abrirNaJana(n) : n);
   const carregarNav = useCallback(() => {
     // Áreas liberadas e onde abrir (D6). Falha = navegação padrão, para não travar o app.
     api.inicio()
-      .then((p) => { navProvisoria.current = false; setAreas(p.areas); return montarNavegacao(p.perfil, p.areas, p.abre_em, p.barra ?? null); })
+      .then(async (p) => {
+        navProvisoria.current = false; setAreas(p.areas);
+        const base = montarNavegacao(p.perfil, p.areas, p.abre_em, p.barra ?? null);
+        if (p.perfil === 'erp' && p.areas.includes('assistente')) dono.current = await api.cartoesJana().then(() => true, () => false);
+        return comJana(base);
+      })
       .catch(() => { navProvisoria.current = true; return NAV_PADRAO; })
       .then((n) => { navRef.current = n; setNav(n); setAba(n.casa); setSubMais(null); });
   }, []);
@@ -128,8 +150,9 @@ export function App() {
     if (!logado) return;
     carregarNav();
     renovarLembrete(abrirPonto).catch(() => {});
+    aoTocarLembreteDaJana(() => abrir('assistente'));
     void enviarFila().catch(() => {});
-  }, [logado, abrirPonto, carregarNav]);
+  }, [logado, abrir, abrirPonto, carregarNav]);
   // Sem conta (saiu ou o token expirou): o ícone não mostra as não lidas de quem saiu (P7).
   useEffect(() => { if (pronto && !logado) limparIcone(); }, [pronto, logado]);
 
@@ -165,7 +188,7 @@ export function App() {
   // Tela 30: grava no ERP (`[]` = padrão) e remonta a barra com o que o servidor devolveu. O usuário continua em Meu menu.
   const salvarBarra = async (modulos: Area[]) => {
     const r = await api.salvarBarra(modulos);
-    const nv = montarNavegacao('erp', areas, 'inicio', r.barra);
+    const nv = comJana(montarNavegacao('erp', areas, 'inicio', r.barra));
     navRef.current = nv; setNav(nv); setAba('mais'); setSubMais('menu');
   };
 
@@ -175,18 +198,20 @@ export function App() {
       case 'tarefas': return <Tarefas avisar={avisar} abrirPonto={abrirPonto} abrir={tarefaPendente} aoAbrir={limparTarefaPendente} voltar={voltar} />;
       case 'pedidos': return <Pedidos voltar={voltar} avisar={avisar} online={online} />;
       case 'producao': return <Producao voltar={voltar} avisar={avisar} online={online} />;
-      case 'pessoas': return <Pessoas avisar={avisar} voltar={voltar} />;
+      case 'pessoas': return <Pessoas key={abrirId ?? 'lista'} avisar={avisar} voltar={voltar} abrirId={abrirId} />;
       case 'orcamentos': return <Orcamentos voltar={voltar} avisar={avisar} online={online} />;
       case 'estoque': return <Estoque filtroInicial={estoqueFiltro} voltar={voltar} />;
       case 'produtos': return <Produtos avisar={avisar} voltar={voltar} />;
-      case 'financeiro': return <Financeiro voltar={voltar} avisar={avisar} />;
+      case 'financeiro': return <Financeiro key={abrirId ?? 'lista'} voltar={voltar} avisar={avisar} abrirId={abrirId} />;
       case 'fiscal': return <Fiscal voltar={voltar} />;
       case 'relatorios': return <Relatorios voltar={voltar} />;
       case 'dashboard': return <Dashboard irParaPedidos={() => abrir('pedidos')} irParaProducao={() => abrir('producao')} voltar={voltar} />;
       case 'ponto_gestor': return <FilaGestor avisar={avisar} voltar={voltar} />;
       case 'equipe': return <Equipe voltar={voltar} />;
       case 'oficina': return <OrdensServico avisar={avisar} voltar={voltar} online={online} />;
-      case 'assistente': return <Assistente online={online} voltar={voltar} />;
+      case 'assistente': return <Assistente online={online} voltar={voltar} aoAbrir={abrirLigado} resumo={dono.current}
+        verTarefas={temArea('tarefas') ? () => abrir('tarefas') : undefined}
+        gaveta={voltar ? undefined : { itens: itensDaGaveta(navRef.current), aoIr: (id) => irPara(id as Aba) }} />;
       case 'pagamentos': return <Pagamentos avisar={avisar} voltar={voltar} />;
       case 'ponto': return <Ponto avisar={avisar} online={online} voltar={voltar} />;
       // P5 · atendimento
@@ -215,14 +240,16 @@ export function App() {
         {!nav && <div className="pd-corpo"><p className="p4-legal">Carregando…</p></div>}
         {nav && aba === 'inicio' && <Inicio avisar={avisar} irParaPonto={abrirPonto} irParaPedidos={() => abrir('pedidos')} irParaTarefas={() => abrir('tarefas')}
           irParaEstoque={n.modulosMais.includes('estoque') || n.abas.includes('estoque') ? () => { setEstoqueFiltro('baixo'); abrir('estoque'); } : undefined}
-          abrirDestino={(tipo, id) => (tipo === 'ponto' ? abrirPonto() : tipo === 'tarefa' ? abrirTarefa(id) : tipo === 'producao' ? abrir('producao')
-            : tipo === 'pedido' ? abrir('pedidos') : irPara('mais'))} />}
+          abrirDestino={(tipo, id) => (tipo === 'ponto' ? abrirPonto() : tipo === 'jana' ? abrir('assistente') : tipo === 'tarefa' ? abrirTarefa(id) : tipo === 'producao' ? abrir('producao')
+            : tipo === 'pedido' ? abrir('pedidos') : irPara('mais'))}
+          irParaJana={temArea('assistente') ? () => abrir('assistente') : undefined} aoAbrir={abrirLigado} online={online} />}
         {nav && aba !== 'inicio' && aba !== 'mais' && tela(aba)}
-        {nav && aba === 'mais' && subMais === null && <Mais abrir={(x) => { setEstoqueFiltro('todos'); setSubMais(x); }} modulos={n.modulosMais}
+        {nav && aba === 'mais' && subMais === null && <Mais abrir={(x) => { setEstoqueFiltro('todos'); setAbrirId(undefined); setSubMais(x); }} modulos={n.modulosMais}
           aoPersonalizar={n.personalizavel ? () => setSubMais('menu') : undefined} />}
         {nav && aba === 'mais' && subMais !== null && tela(subMais, <VoltarMais aoVoltar={() => setSubMais(null)} />)}
       </div>
-      <nav className="oi-tabbar" aria-label="Navegação">
+      {/* Na aba da Jana a barra some: a conversa ocupa a tela e a navegação vai para o ☰ (pedido [W] 2026-12-15). */}
+      {aba !== 'assistente' && <nav className="oi-tabbar" aria-label="Navegação">
         {nav && n.abas.map((a) => ABAS.find((x) => x.id === a)).filter((x): x is (typeof ABAS)[number] => !!x).map(({ id, label, Icone }) => (
           <button key={id} className={'oi-tab' + (aba === id ? ' active' : '')} aria-current={aba === id ? 'page' : undefined}
             onClick={() => irPara(id)} style={{ minHeight: 52 }}>
@@ -230,7 +257,7 @@ export function App() {
             <span>{label}</span>
           </button>
         ))}
-      </nav>
+      </nav>}
       {toast && <div className={'app-toast ' + toast.tom} role="status">{toast.texto}</div>}
     </div>
   );
