@@ -478,8 +478,8 @@ const LANCAMENTOS = [
   { id: 907, tipo: 'pagar', descricao: 'Tinta eco-solvente CMYK', parte: 'Fornecedor de tintas', dias: -6, emi: -36, venda: null, valor: 2760, pago: true,
     forma: 'Boleto', conta: 1, nf: '45120', nosso: '34191220', plano: '2.1.02', doc: '45120-1', exc: false },
   // Visão do dia: contas de hoje e clientes em atraso.
-  { id: 915, tipo: 'pagar', descricao: 'Internet e telefone', parte: 'Provedor de internet', dias: 0, emi: -12, venda: null, valor: 289.9, pago: false,
-    forma: 'Pix', conta: 1, nf: null, nosso: null, plano: '2.2.01', doc: 'NET-12', exc: false },
+  { id: 915, tipo: 'pagar', descricao: 'Condomínio do galpão', parte: 'Condomínio Centro', dias: 0, emi: -12, venda: null, valor: 289.9, pago: false,
+    forma: 'Pix', conta: 1, nf: null, nosso: null, plano: '2.2.02', doc: 'COND-12', exc: false },
   { id: 916, tipo: 'pagar', descricao: 'Papel couchê 300 g', parte: 'Papéis do Sul', dias: 0, emi: -28, venda: null, valor: 1150, pago: false,
     forma: 'Boleto', conta: 1, nf: '7741', nosso: null, plano: '2.1.01', doc: '7741-1', exc: false },
   { id: 917, tipo: 'receber', descricao: 'Pedido #0031 · adesivo de vitrine', parte: 'Clínica Vita', dias: -34, emi: -64, venda: -66, valor: 890, pago: false,

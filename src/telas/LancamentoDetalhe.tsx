@@ -244,7 +244,7 @@ export function LancamentoDetalhe({ id, contas, formas, planos, aoVoltar, aoAbri
 
               {emAberto && !recebe && l.aprovacao === null && (
                 <button className="ld-link" disabled={enviando} onClick={pedirAprovacao}>
-                  <span>Alguém precisa dizer sim antes de pagar? <b className="fd-b">Pedir aprovação</b></span><i aria-hidden="true">›</i>
+                  <span>Precisa de um sim antes de pagar? <b className="fd-b">Pedir aprovação</b></span><i aria-hidden="true">›</i>
                 </button>
               )}
               <ComprovantesLancamento id={l.id} avisar={avisar} />

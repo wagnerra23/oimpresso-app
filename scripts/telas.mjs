@@ -48,7 +48,6 @@ async function percorrer(nome, { largura, altura, tema, guardar }) {
     await p.screenshot({ path: path.join(SAIDA, arq) });
     fotos.push([arq, legenda]);
   };
-  const tocar = (nomeBotao, exato = true) => p.getByRole('button', { name: nomeBotao, exact: exato }).first().click();
   const voltar = async () => { await p.locator('.pd-dhead .pd-voltar').click(); await p.waitForTimeout(300); };
   const rolar = (y) => p.evaluate((v) => { document.querySelector('.oi-scroll').scrollTop = v; }, y);
   const aba = (n) => p.getByRole('tab', { name: n, exact: true }).click();
@@ -71,7 +70,7 @@ async function percorrer(nome, { largura, altura, tema, guardar }) {
   await p.locator('.fd-acao', { hasText: 'Pagar' }).first().click();
   await p.locator('.ld-acao').waitFor();
   await foto('03-pagar', 'Pagar');
-  await tocar('Voltar'); await voltar();
+  await p.locator('.ld-acao').getByRole('button', { name: 'Voltar', exact: true }).click(); await voltar();
   await p.locator('.fd-abrir', { hasText: 'Papel couchê' }).click();
   await p.locator('.fd-aviso').waitFor();
   await foto('04-espera', 'Espera aprovação');
