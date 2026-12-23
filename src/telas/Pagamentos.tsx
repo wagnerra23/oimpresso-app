@@ -160,7 +160,7 @@ export function Pagamentos({ voltar, avisar }: { voltar?: ReactNode; avisar: (te
                 <input id="pg-motivo" value={motivo} onChange={(e) => setMotivo(e.target.value)} maxLength={200} placeholder="Ex.: cliente pagou na loja" />
                 <span className="np-ajuda">O motivo fica registrado com o seu nome.</span>
               </div>
-              <div className="pg-acoes">
+              <div className="pg-acoes ld-secundarias">
                 <button className="oi-btn" disabled={ocupado !== null} onClick={() => setCancelando(null)}>Voltar</button>
                 <button className="oi-btn pg-perigo-cheio" disabled={ocupado !== null || !motivoOk} onClick={() => cancelar(cancelando)}>{ocupado === cancelando.id ? 'Cancelando…' : 'Cancelar cobrança'}</button>
               </div>

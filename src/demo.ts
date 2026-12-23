@@ -546,9 +546,11 @@ const ajustesLanc = new Map<number, AjusteLanc>();
 // Aprovação de pagamento e comprovantes da demo (visão do dia). Código Pix e linha digitável de exemplo, sem valor de pagamento.
 const aprovacoesDemo = new Map<number, { status: 'pendente' | 'aprovado' | 'rejeitado'; motivo: string | null }>([
   [916, { status: 'pendente', motivo: null }], [910, { status: 'rejeitado', motivo: 'Conferir o reajuste com a imobiliária' }]]);
+/** Comprovante de mentira, desenhado aqui, para a miniatura aparecer na demonstração. */
+const COMPROVANTE_DEMO = `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 300" font-family="sans-serif" fill="#2b2b2b"><rect width="300" height="300" fill="#8d8577"/><path d="M58 18h184v270l-15-9-16 9-15-9-16 9-15-9-16 9-15-9-16 9-15-9-16 9-15-9-10 6z" fill="#fbfaf6"/><text x="150" y="56" font-size="17" font-weight="700" text-anchor="middle">COMPROVANTE</text><text x="150" y="76" font-size="11" text-anchor="middle">exemplo, sem valor</text><path d="M76 92h148M76 206h148" stroke="#b9b4a8" stroke-dasharray="4 4"/><text x="76" y="118" font-size="12">Pago em 17/12/2026</text><text x="76" y="140" font-size="12">Fornecedor de tintas</text><text x="76" y="162" font-size="12">Boleto 45120-1</text><text x="150" y="238" font-size="23" font-weight="700" text-anchor="middle">R$ 2.760,00</text></svg>`)}`;
 const ANEXOS_LANC: Record<number, AnexoOs[]> = {
   907: [{ id: 7001, nome: 'comprovante-tinta.jpg', tipo: 'image/jpeg', tamanho: 198400, legenda: null, etapa: null, enviado_em: '2026-12-17T14:20:00Z',
-    enviado_por: 'Eliana', url: '', miniatura: null }] };
+    enviado_por: 'Eliana', url: COMPROVANTE_DEMO, miniatura: COMPROVANTE_DEMO }] };
 const anexosLancPorChave: Record<string, AnexoOs> = {};
 const chavesAcaoLanc = new Set<string>();
 const brDemo = (iso: string) => iso.split('-').reverse().join('/');
