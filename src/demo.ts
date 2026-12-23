@@ -477,6 +477,15 @@ const LANCAMENTOS = [
     forma: 'Cartão de débito', conta: 3, nf: '1282', nosso: null, plano: '1.1.01', doc: 'PED-0040/1', exc: false },
   { id: 907, tipo: 'pagar', descricao: 'Tinta eco-solvente CMYK', parte: 'Fornecedor de tintas', dias: -6, emi: -36, venda: null, valor: 2760, pago: true,
     forma: 'Boleto', conta: 1, nf: '45120', nosso: '34191220', plano: '2.1.02', doc: '45120-1', exc: false },
+  // Visão do dia: contas de hoje e clientes em atraso.
+  { id: 915, tipo: 'pagar', descricao: 'Condomínio do galpão', parte: 'Condomínio Centro', dias: 0, emi: -12, venda: null, valor: 289.9, pago: false,
+    forma: 'Pix', conta: 1, nf: null, nosso: null, plano: '2.2.02', doc: 'COND-12', exc: false },
+  { id: 916, tipo: 'pagar', descricao: 'Papel couchê 300 g', parte: 'Papéis do Sul', dias: 0, emi: -28, venda: null, valor: 1150, pago: false,
+    forma: 'Boleto', conta: 1, nf: '7741', nosso: null, plano: '2.1.01', doc: '7741-1', exc: false },
+  { id: 917, tipo: 'receber', descricao: 'Pedido #0031 · adesivo de vitrine', parte: 'Clínica Vita', dias: -34, emi: -64, venda: -66, valor: 890, pago: false,
+    forma: 'Boleto', conta: 1, nf: '1261', nosso: '00012188', plano: '1.1.01', doc: 'PED-0031/1', exc: false },
+  { id: 918, tipo: 'receber', descricao: 'Pedido #0036 · etiquetas', parte: 'Restaurante 88', dias: -12, emi: -40, venda: -42, valor: 455, pago: false,
+    forma: 'Pix', conta: 1, nf: null, nosso: null, plano: '1.1.02', doc: 'PED-0036/1', exc: false },
   // Excluídos no ERP: só aparecem com Status "Excluídos" ou "Todos" no filtro avançado e não entram no resumo.
   { id: 913, tipo: 'receber', descricao: 'Pedido #0042 · cartão de visita', parte: 'Marília Costa', dias: 4, emi: -3, venda: -3, valor: 248, pago: false,
     forma: 'Boleto', conta: 1, nf: null, nosso: '00012360', plano: '1.1.02', doc: 'PED-0042/1', exc: true },
@@ -534,6 +543,15 @@ type AjusteLanc = { pago_em?: string | null; excluido?: boolean; motivo?: string
   valor_original?: number; restante_id?: number | null; origem_id?: number };
 const EMPRESA_DEMO = { nome: 'Gráfica Demonstração', documento: '00.000.000/0001-91', cidade: 'Tubarão/SC' };
 const ajustesLanc = new Map<number, AjusteLanc>();
+// Aprovação de pagamento e comprovantes da demo (visão do dia). Código Pix e linha digitável de exemplo, sem valor de pagamento.
+const aprovacoesDemo = new Map<number, { status: 'pendente' | 'aprovado' | 'rejeitado'; motivo: string | null }>([
+  [916, { status: 'pendente', motivo: null }], [910, { status: 'rejeitado', motivo: 'Conferir o reajuste com a imobiliária' }]]);
+/** Comprovante de mentira, desenhado aqui, para a miniatura aparecer na demonstração. */
+const COMPROVANTE_DEMO = `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 300" font-family="sans-serif" fill="#2b2b2b"><rect width="300" height="300" fill="#8d8577"/><path d="M58 18h184v270l-15-9-16 9-15-9-16 9-15-9-16 9-15-9-16 9-15-9-16 9-15-9-10 6z" fill="#fbfaf6"/><text x="150" y="56" font-size="17" font-weight="700" text-anchor="middle">COMPROVANTE</text><text x="150" y="76" font-size="11" text-anchor="middle">exemplo, sem valor</text><path d="M76 92h148M76 206h148" stroke="#b9b4a8" stroke-dasharray="4 4"/><text x="76" y="118" font-size="12">Pago em 17/12/2026</text><text x="76" y="140" font-size="12">Fornecedor de tintas</text><text x="76" y="162" font-size="12">Boleto 45120-1</text><text x="150" y="238" font-size="23" font-weight="700" text-anchor="middle">R$ 2.760,00</text></svg>`)}`;
+const ANEXOS_LANC: Record<number, AnexoOs[]> = {
+  907: [{ id: 7001, nome: 'comprovante-tinta.jpg', tipo: 'image/jpeg', tamanho: 198400, legenda: null, etapa: null, enviado_em: '2026-12-17T14:20:00Z',
+    enviado_por: 'Eliana', url: COMPROVANTE_DEMO, miniatura: COMPROVANTE_DEMO }] };
+const anexosLancPorChave: Record<string, AnexoOs> = {};
 const chavesAcaoLanc = new Set<string>();
 const brDemo = (iso: string) => iso.split('-').reverse().join('/');
 /** Todos os lançamentos da demo, com as mudanças aplicadas e a situação recalculada. Datas só aqui dentro. */
@@ -552,7 +570,7 @@ function lancamentosDemo(): LancDemo[] {
     const a = ajustesLanc.get(l.id);
     const m: LancDemo = a ? { ...l, ...a.campos, ...(a.pago_em !== undefined ? { pago_em: a.pago_em } : {}),
       ...(a.excluido !== undefined ? { excluido: a.excluido } : {}) } : l;
-    return { ...m, status: m.pago_em ? 'liquidado' : m.vencimento < hoje ? 'vencido' : 'aberto' };
+    return { ...m, status: m.pago_em ? 'liquidado' : m.vencimento < hoje ? 'vencido' : 'aberto', aprovacao: m.tipo === 'pagar' ? aprovacoesDemo.get(l.id)?.status ?? null : null };
   });
 }
 function detalheDemo(l: LancDemo) {
@@ -563,13 +581,18 @@ function detalheDemo(l: LancDemo) {
   if (semente?.pago) historico.push({ quando: diaRel(semente.dias), texto: recebe ? 'Recebido' : 'Pago' });
   if (semente?.exc) historico.push({ quando: diaRel(semente.emi + 1), texto: 'Excluído: lançado em duplicidade' });
   const resto = a?.restante_id ? lancamentosDemo().find((x) => x.id === a.restante_id) : undefined;
+  const aberta = l.status !== 'liquidado' && !l.excluido;
   return { ...l, conta_nome: CONTAS_DEMO.find((c) => c.id === l.conta_id)?.nome ?? null,
+    aprovacao_motivo: aprovacoesDemo.get(l.id)?.motivo ?? null,
+    meio_de_pagar: recebe && aberta && (l.forma_pagamento === 'Boleto' || l.forma_pagamento === 'Pix')
+      ? { pix_copia_cola: `PIX-DE-EXEMPLO-${l.id}`, linha_digitavel: l.forma_pagamento === 'Boleto' ? '00000.00000 00000.000000 00000.000000 0 00000000000000' : null,
+        boleto_url: l.forma_pagamento === 'Boleto' ? `https://pagamento.exemplo/boleto/${l.id}` : null } : null,
     restante: resto ? { id: resto.id, valor: resto.valor, vencimento: resto.vencimento } : null, origem_id: a?.origem_id ?? null,
     motivo_exclusao: l.excluido ? (a?.motivo !== undefined ? a.motivo : semente?.exc ? 'Lançado em duplicidade' : null) : null,
     historico: [...historico, ...(a?.historico ?? [])] };
 }
 type LancDemo = Omit<(typeof LANC_CRIADOS)[number], 'nosso_numero' | 'venda_em' | 'excluido'> & {
-  pago_em: string | null; status: string; nosso_numero: string | null; venda_em: string | null; excluido: boolean };
+  pago_em: string | null; status: string; nosso_numero: string | null; venda_em: string | null; excluido: boolean; aprovacao?: 'pendente' | 'aprovado' | 'rejeitado' | null };
 
 // Documentos fiscais de demonstração (tela 14), como o protótipo. Chave fictícia; `dias` vira data dentro do handler.
 const FISCAIS = [
@@ -1394,6 +1417,8 @@ export const demo = {
       const p = PAGAMENTOS.find((x) => x.id === Number(idTxt));
       if (!p) throw Object.assign(new Error('Cobrança não encontrada.'), { status: 404, codigo: 'nao_encontrado' });
       if (acao === 'cancelar') {
+        if (String((corpo as { motivo?: unknown } | undefined)?.motivo ?? '').trim().length < 5)
+          throw Object.assign(new Error('Informe o motivo do cancelamento (pelo menos 5 letras).'), { status: 422, codigo: 'motivo_obrigatorio' });
         if (p.status === 'pago') throw Object.assign(new Error('Cobrança já paga não pode ser cancelada.'), { status: 409, codigo: 'nao_cancelavel' });
         p.status = 'cancelado';
       } else if (p.status === 'pendente' || p.status === 'vencido') {
@@ -1448,7 +1473,43 @@ export const demo = {
       if (chave) chavesLanc.set(chave, resposta);
       return r(resposta);
     }
-    const detLanc = caminho.match(/^\/api\/app\/financeiro\/lancamentos\/(\d+)(?:\/(baixar|estornar|excluir|reativar|recibo))?$/);
+    if (metodo === 'GET' && caminho === '/api/app/financeiro/hoje') {
+      const hoje = diaRel(0), limite = diaRel(7);
+      const ab = lancamentosDemo().filter((l) => !l.excluido && l.status !== 'liquidado');
+      const soma = (l: LancDemo[]) => ({ qtd: l.length, total: l.reduce((s, x) => s + Math.round(x.valor * 100), 0) / 100 });
+      const lado = (tipo: string, comAtraso: boolean) => {
+        const meus = ab.filter((l) => l.tipo === tipo);
+        const doDia = meus.filter((l) => l.vencimento === hoje), atraso = meus.filter((l) => l.vencimento < hoje).sort((a, b) => b.vencimento.localeCompare(a.vencimento));
+        return { hoje: soma(doDia), atrasado: soma(atraso), itens: [...doDia, ...(comAtraso ? atraso : [])].slice(0, 10), pode_baixar: true };
+      };
+      const nomes = [...new Set(ab.filter((l) => l.tipo === 'receber' && l.vencimento < hoje).map((l) => l.parte))];
+      const clientes = nomes.map((parte) => {
+        const dele = ab.filter((l) => l.tipo === 'receber' && l.vencimento < hoje && l.parte === parte).sort((a, b) => a.vencimento.localeCompare(b.vencimento));
+        return { parte_id: dele[0].parte_id, parte, ...soma(dele), desde: dele[0].vencimento,
+          itens: dele.slice(0, 5).map((l) => ({ id: l.id, descricao: l.descricao, vencimento: l.vencimento, valor: l.valor })) };
+      }).sort((a, b) => b.total - a.total);
+      const dias = [...new Set(ab.filter((l) => l.vencimento > hoje && l.vencimento <= limite).map((l) => l.vencimento))].sort();
+      return r({ hoje, pagar: lado('pagar', true), receber: lado('receber', false), clientes_em_atraso: clientes.slice(0, 8), clientes_total: clientes.length,
+        proximos: dias.map((data) => ({ data, entra: soma(ab.filter((l) => l.vencimento === data && l.tipo === 'receber')).total, sai: soma(ab.filter((l) => l.vencimento === data && l.tipo === 'pagar')).total })) });
+    }
+    const anexosLanc = caminho.match(/^\/api\/app\/financeiro\/lancamentos\/(\d+)\/anexos$/);
+    if (anexosLanc) {
+      const lista = (ANEXOS_LANC[Number(anexosLanc[1])] ??= []);
+      if (metodo === 'GET') return r({ itens: lista.map((a) => ({ ...a })), pode_enviar: true });
+      const partes = (Array.isArray(corpo) ? corpo : []) as ParteFormulario[];
+      const arq = partes.find((p) => p.key === 'arquivo'), chave = cabecalhos['Idempotency-Key'];
+      if (!chave || !arq || !['image/jpeg', 'image/png', 'application/pdf'].includes(arq.contentType ?? '')) {
+        throw Object.assign(new Error('Envie uma foto (JPG ou PNG) ou um PDF.'), { status: 422, codigo: 'validacao', campos: { arquivo: 'Envie uma foto (JPG ou PNG) ou um PDF.' } });
+      }
+      if (anexosLancPorChave[chave]) return r({ ...anexosLancPorChave[chave] });
+      await espera(500);
+      const dados = `data:${arq.contentType};base64,${arq.value}`;
+      const anexo: AnexoOs = { id: proximoAnexo++, nome: arq.fileName ?? 'arquivo', tipo: arq.contentType as string, tamanho: Math.floor((arq.value.length * 3) / 4), legenda: null, etapa: null,
+        enviado_em: new Date().toISOString(), enviado_por: 'Você', url: dados, miniatura: arq.contentType === 'application/pdf' ? null : dados };
+      lista.unshift(anexo); anexosLancPorChave[chave] = anexo;
+      return r({ ...anexo });
+    }
+    const detLanc = caminho.match(/^\/api\/app\/financeiro\/lancamentos\/(\d+)(?:\/(baixar|estornar|excluir|reativar|recibo|pedir-aprovacao))?$/);
     if (detLanc) {
       const id = Number(detLanc[1]);
       const acao = detLanc[2];
@@ -1471,7 +1532,14 @@ export const demo = {
       const hoje = diaRel(0);
       const recebe = l.tipo === 'receber';
       const n = (corpo ?? {}) as Record<string, unknown>;
-      if (metodo === 'PATCH' && !acao) {
+      if (metodo === 'POST' && acao === 'pedir-aprovacao') {
+        if (recebe || l.excluido || l.status === 'liquidado') falha('Aprovação só para conta a pagar em aberto.');
+        const st = aprovacoesDemo.get(id)?.status;
+        if (st !== 'pendente') {
+          aprovacoesDemo.set(id, { status: 'pendente', motivo: null });
+          aj.historico.push({ quando: hoje, texto: 'Aprovação pedida' });
+        }
+      } else if (metodo === 'PATCH' && !acao) {
         if (l.excluido) falha('Lançamento excluído: reative antes de alterar.');
         if (l.status === 'liquidado') falha(recebe ? 'Já recebido: retorne a receber antes de alterar.' : 'Já pago: retorne a pagar antes de alterar.');
         const campos: Record<string, string> = {};
@@ -1503,6 +1571,9 @@ export const demo = {
       } else if (metodo === 'POST' && acao === 'baixar') {
         if (l.excluido) falha('Lançamento excluído: reative antes de dar baixa.');
         if (l.status === 'liquidado') falha(recebe ? 'Este lançamento já foi recebido.' : 'Este lançamento já foi pago.');
+        // Titulo::bloqueioDePagamento do ERP.
+        if (l.aprovacao === 'pendente') falha('Este pagamento ainda espera aprovação.');
+        if (l.aprovacao === 'rejeitado') falha('Este pagamento foi rejeitado. Peça a aprovação de novo antes de pagar.');
         const quando = String(n.pago_em ?? '');
         if (!/^\d{4}-\d{2}-\d{2}$/.test(quando) || quando > hoje)
           throw Object.assign(new Error('Data do pagamento inválida.'), { status: 422, codigo: 'validacao', campos: { pago_em: 'Data do pagamento inválida.' } });

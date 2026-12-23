@@ -667,6 +667,8 @@ export interface VendaCriada {
  *  `resumo` e `contas` não mudam com a aba; só `itens` e a paginação. Valor sempre positivo: o sinal vem de `tipo`. */
 export type AbaFinanceiro = 'receber' | 'pagar' | 'extrato';
 export type StatusLancamento = 'aberto' | 'vencido' | 'liquidado';
+/** Aprovação de pagamento (só a pagar). null = ninguém pediu, paga direto. `pendente` e `rejeitado` travam a baixa no ERP (409). */
+export type Aprovacao = 'pendente' | 'aprovado' | 'rejeitado';
 export interface Lancamento {
   id: number; tipo: 'receber' | 'pagar'; descricao: string; parte: string | null;
   vencimento: string | null; pago_em: string | null; valor: number; status: StatusLancamento;
@@ -678,7 +680,11 @@ export interface Lancamento {
   plano_codigo?: string | null; plano_nome?: string | null; documento?: string | null; excluido?: boolean;
   /** Nº do contrato (lançamentos de recorrência). */
   contrato?: string | null;
+  /** Ausente no ERP anterior à visão do dia: o app não mostra nem oferece aprovação. */
+  aprovacao?: Aprovacao | null;
 }
+/** Como o cliente paga este título: a cobrança ainda pagável dele (Pix, linha digitável, PDF). Só leitura. */
+export interface MeioDePagar { pix_copia_cola: string | null; linha_digitavel: string | null; boleto_url: string | null }
 /** GET /api/app/financeiro/lancamentos/{id} (formato proposto). `historico`: o que aconteceu, do mais antigo ao mais novo.
  *  Na alteração, o texto traz cada campo com antes → depois ("Valor: R$ 7.840,00 → R$ 8.000,00"), para a trilha de valor. */
 export interface LancamentoDetalhe extends Lancamento {
@@ -687,6 +693,25 @@ export interface LancamentoDetalhe extends Lancamento {
   /** Pagamento parcial: o lançamento novo criado com o restante (neste) e de onde este restante veio (no novo). */
   restante: { id: number; valor: number; vencimento: string } | null;
   origem_id: number | null;
+  /** Por que não foi aprovado (só com `aprovacao` rejeitado). */
+  aprovacao_motivo?: string | null;
+  /** Só em título a receber em aberto com cobrança ativa. */
+  meio_de_pagar?: MeioDePagar | null;
+}
+export interface TotalDia { qtd: number; total: number }
+export interface LadoDoDia { hoje: TotalDia; atrasado: TotalDia; itens: Lancamento[]; /** Pode dar baixa deste lado. */ pode_baixar: boolean }
+export interface ClienteEmAtraso {
+  parte_id: number | null; parte: string | null; qtd: number; total: number; /** Vencimento mais antigo. */ desde: string;
+  itens: Array<{ id: number; descricao: string; vencimento: string; valor: number }>;
+}
+/** GET /api/app/financeiro/hoje (tela-06, §Hoje). Só leitura. `pagar`/`receber` null = o usuário não vê aquele lado.
+ *  `pagar.itens`: os de hoje e depois os atrasados mais recentes (até 10); `receber.itens`: só os de hoje (até 10). */
+export interface PainelDia {
+  hoje: string; pagar: LadoDoDia | null; receber: LadoDoDia | null;
+  /** Até 8 clientes, maior valor primeiro; `clientes_total` conta todos. */
+  clientes_em_atraso: ClienteEmAtraso[]; clientes_total: number;
+  /** Amanhã até 7 dias, só os dias com alguma conta. */
+  proximos: Array<{ data: string; entra: number; sai: number }>;
 }
 export interface PainelFinanceiro {
   /** `vencido` = parte vencida do a receber (já contida em `a_receber`). */
@@ -820,7 +845,13 @@ export interface LinkPagamento {
 /** Documento que pode virar link de pagamento (GET /api/app/pagamentos/referencias). `valor` = SALDO EM ABERTO do
  *  documento (decisão [W], 2026-10-02) e é só para exibir: o POST não manda valor — o ERP calcula o mesmo saldo. */
 export interface ReferenciaCobranca { tipo: TipoReferencia; id: number; rotulo: string; cliente: string; valor: number }
-export interface ListaPagamentos { itens: LinkPagamento[]; contadores: Record<FiltroPagamentos, number>; pagina: number; tem_mais: boolean }
+export interface ListaPagamentos {
+  itens: LinkPagamento[]; contadores: Record<FiltroPagamentos, number>; pagina: number; tem_mais: boolean;
+  /** false = a empresa não tem conta de cobrança ligada: o app não oferece "+ Link". Ausente (ERP antigo) = oferece. */
+  pode_gerar?: boolean;
+  /** Permissão `financeiro.cobranca.cancelar`. Ausente (ERP antigo) = o ERP decide na hora. */
+  pode_cancelar?: boolean;
+}
 
 /** GET /ponto/api/me (ERP #8481). */
 export interface Me { nome: string; matricula: string | null; empresa: string; limites: { accuracy_max: number; drift_max: number } }
@@ -1187,6 +1218,8 @@ export const api = {
   /** `aba` (contrato atual) ou a lista de situações marcadas (proposta junto com o filtro avançado). */
   financeiro: (aba: AbaFinanceiro | Situacao[], pagina = 1, filtros = '') => chamar<PainelFinanceiro>('GET',
     `/api/app/financeiro?${Array.isArray(aba) ? `situacao=${aba.join(',')}` : `aba=${aba}`}&pagina=${pagina}${filtros}`),
+  /** Visão do dia. 404 = ERP anterior à rota (a aba Hoje some). */
+  financeiroHoje: () => chamar<PainelDia>('GET', '/api/app/financeiro/hoje'),
   fiscal: (status: FiltroFiscal, pagina = 1) => chamar<ListaFiscal>('GET', `/api/app/fiscal?status=${status}&pagina=${pagina}`),
   relatorios: (periodo: PeriodoRelatorio, aba: AbaRelatorio) => chamar<Relatorios>('GET', `/api/app/relatorios?periodo=${periodo}&aba=${aba}`),
   dashboard: () => chamar<Dashboard>('GET', '/api/app/dashboard'),
@@ -1234,6 +1267,16 @@ export const api = {
     chamar<LancamentoDetalhe>('POST', `/api/app/financeiro/lancamentos/${id}/excluir`, { motivo }, { 'Idempotency-Key': chave }),
   reativarLancamento: (id: number, chave: string) =>
     chamar<LancamentoDetalhe>('POST', `/api/app/financeiro/lancamentos/${id}/reativar`, undefined, { 'Idempotency-Key': chave }),
+  /** Pede aprovação de um pagamento em aberto (ou de novo, se não foi aprovado). Não paga nem muda valor. 409 estado. */
+  pedirAprovacao: (id: number, chave: string) =>
+    chamar<LancamentoDetalhe>('POST', `/api/app/financeiro/lancamentos/${id}/pedir-aprovacao`, undefined, { 'Idempotency-Key': chave }),
+  /** Comprovantes: os anexos do título na web. Mesmo formato e mesmas recusas dos anexos da OS (URL assinada, 10 min). */
+  anexosLancamento: (id: number) => chamar<ListaAnexosOs>('GET', `/api/app/financeiro/lancamentos/${id}/anexos`),
+  enviarAnexoLancamento: (id: number, arquivo: ArquivoAnexo, origem: 'camera' | 'galeria', chave: string) =>
+    chamar<AnexoOs>('POST', `/api/app/financeiro/lancamentos/${id}/anexos`, [
+      { key: 'arquivo', value: arquivo.base64, type: 'base64File', fileName: arquivo.nome, contentType: arquivo.tipo },
+      { key: 'origem', value: origem, type: 'string' },
+    ] satisfies ParteFormulario[], { 'Content-Type': 'multipart/form-data', 'Idempotency-Key': chave }, 'formData'),
   /** Para de gerar daqui pra frente; idempotente (interromper de novo devolve a mesma). */
   interromperRecorrencia: (id: number) => chamar<Recorrencia>('POST', `/api/app/financeiro/recorrencias/${id}/interromper`),
   pagamentos: (status: FiltroPagamentos, pagina = 1) => chamar<ListaPagamentos>('GET', `/api/app/pagamentos?status=${status}&pagina=${pagina}`),
@@ -1244,8 +1287,9 @@ export const api = {
   gerarLink: (n: NovoLinkPagamento) => chamar<LinkPagamento>('POST', '/api/app/pagamentos', n),
   /** Pergunta ao provedor a situação atual; devolve o link atualizado (pode continuar pendente). */
   consultarPagamento: (id: number) => chamar<LinkPagamento>('POST', `/api/app/pagamentos/${id}/consultar`),
-  /** Cancela a cobrança no provedor; 409 nao_cancelavel se já foi paga. */
-  cancelarPagamento: (id: number) => chamar<LinkPagamento>('POST', `/api/app/pagamentos/${id}/cancelar`),
+  /** Cancela a cobrança no provedor; 409 nao_cancelavel se já foi paga. `motivo` (5 a 200 letras) é exigido pelo ERP
+   *  desde 2026-12-11 (UC-COB-15): sem ele, 422 motivo_obrigatorio. */
+  cancelarPagamento: (id: number, motivo: string) => chamar<LinkPagamento>('POST', `/api/app/pagamentos/${id}/cancelar`, { motivo }),
   tarefas: (origem: FiltroTarefas) => chamar<ListaTarefas>('GET', `/api/app/tarefas?origem=${origem}`),
   /** Só ToDo do próprio usuário (contrato §3). `id` é o número do ToDo, sem o prefixo "todo:". */
   tarefa: (id: string) => chamar<TarefaDetalhe>('GET', `/api/app/tarefas/todo/${id}`),

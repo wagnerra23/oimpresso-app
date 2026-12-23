@@ -5,7 +5,7 @@
 // (formato proposto ao ERP).
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { api, ErroApi, type FiltroPagamentos, type LinkPagamento, type ListaPagamentos, type MetodoPagamento, type ReferenciaCobranca, type StatusPagamento } from '../api';
-import { corpoNovoLink, emAberto, mensagemGerar, PRAZOS, type MetodoApp, type Prazo } from '../pagamento-regras';
+import { corpoNovoLink, emAberto, mensagemGerar, motivoCancelamento, PRAZOS, type MetodoApp, type Prazo } from '../pagamento-regras';
 import { useVoltar } from '../voltar';
 import { reais } from './Pedidos';
 
@@ -61,6 +61,8 @@ export function Pagamentos({ voltar, avisar }: { voltar?: ReactNode; avisar: (te
   const [ocupado, setOcupado] = useState<number | 'novo' | null>(null);
   const [novo, setNovo] = useState(false);
   const [cancelando, setCancelando] = useState<LinkPagamento | null>(null);
+  const [motivo, setMotivo] = useState('');
+  const motivoOk = motivoCancelamento(motivo);
   useVoltar(novo || cancelando !== null, () => { if (ocupado === null) { setNovo(false); setCancelando(null); } });
 
   const trocar = (l: LinkPagamento) => setDados((d) => (d ? { ...d, itens: d.itens.map((x) => (x.id === l.id ? l : x)) } : d));
@@ -74,8 +76,9 @@ export function Pagamentos({ voltar, avisar }: { voltar?: ReactNode; avisar: (te
     finally { setOcupado(null); }
   };
   const cancelar = async (p: LinkPagamento) => {
+    if (!motivoOk) return;
     setOcupado(p.id);
-    try { await api.cancelarPagamento(p.id); setCancelando(null); avisar('Cobrança cancelada.'); carregar(filtro); }
+    try { await api.cancelarPagamento(p.id, motivoOk); setCancelando(null); avisar('Cobrança cancelada.'); carregar(filtro); }
     catch (e) { avisar(msgErro(e), 'erro'); }
     finally { setOcupado(null); }
   };
@@ -95,7 +98,7 @@ export function Pagamentos({ voltar, avisar }: { voltar?: ReactNode; avisar: (te
             <div className="p4-rotulo">{c ? `${c.todos} ${c.todos === 1 ? 'link' : 'links'} · ${c.vencido} ${c.vencido === 1 ? 'vencido' : 'vencidos'}` : 'Links de pagamento'}</div>
             <div className="pd-titulo">Pagamentos</div>
           </div>
-          <button className="oi-btn primary pg-novo" onClick={() => setNovo(true)}>+ Link</button>
+          {dados && dados.pode_gerar !== false && <button className="oi-btn primary pg-novo" onClick={() => setNovo(true)}>+ Link</button>}
         </div>
       </div>
       <div className="oi-scroll">
@@ -109,6 +112,7 @@ export function Pagamentos({ voltar, avisar }: { voltar?: ReactNode; avisar: (te
           </div>
           {erro && <div className="p4-vazio"><b>Não foi possível carregar</b><span>{erro}</span></div>}
           {!dados && !erro && <p className="p4-legal">Carregando…</p>}
+          {dados?.pode_gerar === false && <div className="fd-aviso"><b>Falta a conta de cobrança</b><span>Para gerar boleto ou Pix, cadastre no computador a conta do banco com a cobrança ligada.</span></div>}
           {dados && dados.itens.length === 0 && <div className="p4-vazio"><b>Nenhum link aqui</b><span>Troque o filtro para ver outras cobranças.</span></div>}
           {dados?.itens.map((p) => {
             const s = STATUS[p.status];
@@ -131,14 +135,14 @@ export function Pagamentos({ voltar, avisar }: { voltar?: ReactNode; avisar: (te
                   <div className="pg-acoes">
                     {podeCopiar && <button className="oi-btn" onClick={() => copiar(p.link!)}>Copiar link</button>}
                     {aberto && <button className="oi-btn" disabled={ocupado !== null} onClick={() => consultar(p)}>{ocupado === p.id ? 'Consultando…' : 'Consultar'}</button>}
-                    {aberto && <button className="oi-btn pg-perigo" disabled={ocupado !== null} onClick={() => setCancelando(p)}>Cancelar</button>}
+                    {aberto && dados.pode_cancelar !== false && <button className="oi-btn pg-perigo" disabled={ocupado !== null} onClick={() => { setMotivo(''); setCancelando(p); }}>Cancelar</button>}
                   </div>
                 )}
               </article>
             );
           })}
           {dados?.tem_mais && <button className="oi-btn block" style={{ minHeight: 44 }} disabled={carregandoMais} onClick={mais}>{carregandoMais ? 'Carregando…' : 'Carregar mais'}</button>}
-          {dados && <p className="p4-legal">Provedor: Asaas. O valor do link é o do pedido ou orçamento, calculado no ERP.</p>}
+          {dados && <p className="p4-legal">O valor do link é o que falta pagar do pedido ou orçamento.</p>}
         </div>
       </div>
       {novo && <NovoLink fechar={() => setNovo(false)} ocupado={ocupado === 'novo'} setOcupado={setOcupado}
@@ -151,9 +155,14 @@ export function Pagamentos({ voltar, avisar }: { voltar?: ReactNode; avisar: (te
             <div className="pg-folha">
               <p className="pg-conf">{cancelando.descricao}<br /><b>{reais(cancelando.valor)}</b> · venc. {dataCurta(cancelando.vencimento)}</p>
               <p className="p4-legal">O link deixa de aceitar pagamento. Isso não se desfaz pelo app.</p>
-              <div className="pg-acoes">
+              <div className="p4-campo">
+                <label htmlFor="pg-motivo">Motivo</label>
+                <input id="pg-motivo" value={motivo} onChange={(e) => setMotivo(e.target.value)} maxLength={200} placeholder="Ex.: cliente pagou na loja" />
+                <span className="np-ajuda">O motivo fica registrado com o seu nome.</span>
+              </div>
+              <div className="pg-acoes ld-secundarias">
                 <button className="oi-btn" disabled={ocupado !== null} onClick={() => setCancelando(null)}>Voltar</button>
-                <button className="oi-btn pg-perigo-cheio" disabled={ocupado !== null} onClick={() => cancelar(cancelando)}>{ocupado === cancelando.id ? 'Cancelando…' : 'Cancelar cobrança'}</button>
+                <button className="oi-btn pg-perigo-cheio" disabled={ocupado !== null || !motivoOk} onClick={() => cancelar(cancelando)}>{ocupado === cancelando.id ? 'Cancelando…' : 'Cancelar cobrança'}</button>
               </div>
             </div>
           </div>

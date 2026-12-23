@@ -3,11 +3,12 @@
 // (Pagamentos), que mexe em valor e passa pela regra mestre. Mora dentro de Mais.
 // Rota GET /api/app/financeiro, contrato §10.1 (ERP #8584).
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { api, ErroApi, FILTRO_FINANCEIRO, LANCAMENTO_ACOES, NOVO_LANCAMENTO, RECORRENCIAS, type AbaFinanceiro, type PainelFinanceiro, type StatusLancamento } from '../api';
+import { api, ErroApi, FILTRO_FINANCEIRO, LANCAMENTO_ACOES, NOVO_LANCAMENTO, RECORRENCIAS, type AbaFinanceiro, type PainelDia, type PainelFinanceiro, type StatusLancamento } from '../api';
 import { contarFiltros, FILTROS_VAZIOS, paramsFiltros, resumoFiltros, SITUACOES, type FiltrosFinanceiro, type Situacao } from '../financeiro-filtros';
 import { useVoltar } from '../voltar';
 import { reais } from './Pedidos';
 import { FiltroFinanceiro } from './FiltroFinanceiro';
+import { FinanceiroHoje } from './FinanceiroHoje';
 import { NovoLancamento } from './NovoLancamento';
 import { LancamentoDetalhe } from './LancamentoDetalhe';
 import { Recorrencias } from './Recorrencias';
@@ -42,7 +43,22 @@ export function Financeiro({ voltar, avisar, abrirId }: { voltar?: ReactNode; av
   const [novo, setNovo] = useState(false);
   const [aberto, setAberto] = useState<number | null>(abrirId ?? null);
   useVoltar(aberto !== null, () => fecharDetalhe());
-  const [vista, setVista] = useState<'lancamentos' | 'recorrencias'>('lancamentos');
+  // Tocar em "Receber"/"Pagar" na aba Hoje abre o lançamento já no formulário da baixa.
+  const [jaBaixar, setJaBaixar] = useState(false);
+  const abrir = (id: number, baixar = false) => { setJaBaixar(baixar); setAberto(id); };
+  const [vista, setVista] = useState<'hoje' | 'lancamentos' | 'recorrencias'>('hoje');
+  // Visão do dia. `null` com erro 404 = ERP anterior à rota: a aba some e a tela abre em Lançamentos, como antes.
+  const [dia, setDia] = useState<PainelDia | null>(null);
+  const [semHoje, setSemHoje] = useState(false);
+  const [erroDia, setErroDia] = useState<string | null>(null);
+  const carregarDia = useCallback(() => {
+    setErroDia(null);
+    api.financeiroHoje().then(setDia).catch((e) => {
+      if (e instanceof ErroApi && e.status === 404) { setSemHoje(true); setVista((v) => (v === 'hoje' ? 'lancamentos' : v)); }
+      else setErroDia(e instanceof ErroApi && e.codigo === 'sem_permissao' ? 'Seu usuário não tem acesso ao Financeiro.' : e instanceof Error ? e.message : 'Não foi possível carregar.');
+    });
+  }, []);
+  useEffect(() => { carregarDia(); }, [carregarDia]);
   useVoltar(filtrando, () => setFiltrando(false));
   useVoltar(novo, () => setNovo(false));
 
@@ -79,11 +95,18 @@ export function Financeiro({ voltar, avisar, abrirId }: { voltar?: ReactNode; av
 
   const r = dados?.resumo;
   // Volta do detalhe recarregando: a ação feita lá (receber, excluir…) muda a lista e os totais.
-  function fecharDetalhe() { setAberto(null); carregar(consulta, filtros); }
+  function fecharDetalhe() { setAberto(null); setJaBaixar(false); carregar(consulta, filtros); if (!semHoje) carregarDia(); }
+  // "Ver todos" da aba Hoje: a lista de Lançamentos, do lado certo; em atraso = venceu até ontem.
+  const verTodos = (tipo: 'receber' | 'pagar', atrasados = false) => {
+    const ontem = (() => { const d = new Date(`${dia?.hoje ?? ''}T12:00:00Z`); d.setUTCDate(d.getUTCDate() - 1); return d.toISOString().slice(0, 10); })();
+    setSituacoes([tipo === 'receber' ? 'a_receber' : 'a_pagar']);
+    setFiltros(atrasados ? { ...FILTROS_VAZIOS, ate: ontem } : FILTROS_VAZIOS);
+    setVista('lancamentos');
+  };
   const nFiltros = contarFiltros(filtros);
   if (aberto !== null && dados) {
     return <LancamentoDetalhe key={aberto} id={aberto} contas={dados.contas} formas={dados.formas_pagamento} planos={dados.planos_conta ?? []}
-      avisar={avisar} aoVoltar={fecharDetalhe} aoAbrir={setAberto} />;
+      avisar={avisar} aoVoltar={fecharDetalhe} aoAbrir={(id) => abrir(id)} jaBaixar={jaBaixar} />;
   }
   if (novo && dados) {
     // Abre no lado que a tela mostra (só "A pagar" marcado → a pagar). Ao lançar, garante a caixa do lado marcada.
@@ -92,6 +115,7 @@ export function Financeiro({ voltar, avisar, abrirId }: { voltar?: ReactNode; av
       aoVoltar={() => setNovo(false)}
       aoCriar={(t) => {
         setNovo(false);
+        if (!semHoje) carregarDia();
         if (FILTRO_FINANCEIRO) {
           const s: Situacao = t === 'receber' ? 'a_receber' : 'a_pagar';
           if (!situacoes.includes(s)) marcar(s); else carregar(situacoes, filtros);
@@ -114,13 +138,19 @@ export function Financeiro({ voltar, avisar, abrirId }: { voltar?: ReactNode; av
           {NOVO_LANCAMENTO && dados && <button className="pd-novo" onClick={() => setNovo(true)}>+ Novo</button>}
         </div>
         {RECORRENCIAS && (
-          <div className="p4-abas ofi-abas" role="tablist" aria-label="Financeiro">
+          <div className={'p4-abas ofi-abas' + (semHoje ? '' : ' tres')} role="tablist" aria-label="Financeiro">
+            {!semHoje && <button role="tab" aria-selected={vista === 'hoje'} className={vista === 'hoje' ? 'on' : undefined} onClick={() => setVista('hoje')}>Hoje</button>}
             <button role="tab" aria-selected={vista === 'lancamentos'} className={vista === 'lancamentos' ? 'on' : undefined} onClick={() => setVista('lancamentos')}>Lançamentos</button>
             <button role="tab" aria-selected={vista === 'recorrencias'} className={vista === 'recorrencias' ? 'on' : undefined} onClick={() => setVista('recorrencias')}>Recorrências</button>
           </div>
         )}
       </div>
-      {vista === 'recorrencias' ? (
+      {vista === 'hoje' ? (
+        <div className="oi-scroll">
+          {dia ? <FinanceiroHoje dia={dia} abrir={abrir} verTodos={verTodos} />
+            : <div className="pd-corpo">{erroDia ? <div className="p4-vazio"><b>Não foi possível carregar</b><span>{erroDia}</span><button className="oi-btn" style={{ minHeight: 44 }} onClick={carregarDia}>Tentar de novo</button></div> : <p className="p4-legal">Carregando…</p>}</div>}
+        </div>
+      ) : vista === 'recorrencias' ? (
         <div className="oi-scroll"><div className="pd-corpo"><Recorrencias avisar={avisar} /></div></div>
       ) : (
       <div className="oi-scroll">
@@ -201,7 +231,7 @@ export function Financeiro({ voltar, avisar, abrirId }: { voltar?: ReactNode; av
             return (
               <Cartao key={l.id} className={'fn-lanc' + (l.excluido ? ' excluido' : '')}
                 aria-label={`${l.descricao} · ${l.tipo === 'receber' ? 'a receber' : 'a pagar'} ${reais(l.valor)} · ${l.excluido ? 'Excluído' : s.label}`}
-                {...(LANCAMENTO_ACOES ? { onClick: () => setAberto(l.id) } : {})}>
+                {...(LANCAMENTO_ACOES ? { onClick: () => abrir(l.id) } : {})}>
                 <span style={{ flex: 1, minWidth: 0, display: 'block' }}>
                   <b>{l.descricao}</b>
                   <small>{l.parte ? `${l.parte} · ` : ''}{data}</small>
@@ -209,7 +239,7 @@ export function Financeiro({ voltar, avisar, abrirId }: { voltar?: ReactNode; av
                 </span>
                 <span className="fn-lanc-v">
                   <span className={l.tipo === 'receber' ? 'pos' : 'neg'}>{l.tipo === 'receber' ? '+ ' : '− '}{reais(l.valor)}</span>
-                  <small style={{ color: s.cor }}>{s.label}</small>
+                  <small style={{ color: l.aprovacao === 'pendente' && l.status !== 'liquidado' ? 'var(--warn)' : s.cor }}>{l.aprovacao === 'pendente' && l.status !== 'liquidado' ? 'Espera aprovação' : s.label}</small>
                 </span>
               </Cartao>
             );

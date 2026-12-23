@@ -3,13 +3,16 @@
 //   em aberto → Receber/Pagar, Alterar, Excluir · liquidado → Retornar a receber/pagar e Recibo · excluído → Reativar.
 // Receber/Pagar aceita valor menor (parcial): o restante vira um lançamento novo, com o vencimento que a tela pergunta.
 // Baixa e estorno mexem em valor (regra mestre): levam Idempotency-Key e confirmam na própria tela antes de enviar.
+import { Browser } from '@capacitor/browser';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, camposDoErro, type LancamentoDetalhe as Detalhe } from '../api';
+import { travaPagamento } from '../dia-regras';
 import { FORMAS_PADRAO } from '../financeiro-filtros';
 import { acoesDoLancamento, corpoBaixa, formBaixa, formDoLancamento, restanteDaBaixa, rotuloAcao, validarBaixa,
   type AcaoLancamento, type FormBaixa } from '../lancamento-regras';
 import { novaChave } from '../venda';
 import { useVoltar } from '../voltar';
+import { ComprovantesLancamento } from './ComprovantesLancamento';
 import { Cabecalho } from './NovaOs';
 import { NovoLancamento } from './NovoLancamento';
 import { reais } from './Pedidos';
@@ -21,7 +24,7 @@ const hojeLocal = () => { const d = new Date(); return `${d.getFullYear()}-${Str
 
 type Aviso = (texto: string, tom?: 'ok' | 'warn' | 'erro') => void;
 
-export function LancamentoDetalhe({ id, contas, formas, planos, aoVoltar, aoAbrir, avisar }: {
+export function LancamentoDetalhe({ id, contas, formas, planos, aoVoltar, aoAbrir, avisar, jaBaixar }: {
   id: number;
   contas: Array<{ id: number; nome: string; detalhe: string | null }>;
   formas?: string[];
@@ -30,6 +33,8 @@ export function LancamentoDetalhe({ id, contas, formas, planos, aoVoltar, aoAbri
   /** Abre outro lançamento (o restante de um parcial, ou de onde ele veio). */
   aoAbrir?: (id: number) => void;
   avisar?: Aviso;
+  /** Abre já no formulário de receber ou pagar (botão da aba Hoje). */
+  jaBaixar?: boolean;
 }) {
   const [l, setL] = useState<Detalhe | null>(null);
   const [erro, setErro] = useState<string | null>(null);
@@ -54,6 +59,31 @@ export function LancamentoDetalhe({ id, contas, formas, planos, aoVoltar, aoAbri
   const mudarBaixa = <K extends keyof FormBaixa>(k: K, v: FormBaixa[K]) => {
     setBaixa((b) => ({ ...b, [k]: v }));
     setErrosBaixa((e) => { const c = { ...e }; delete c[k]; return c; });
+  };
+
+  // Uma vez só, e só se ainda dá para dar baixa: reaberto pago ou travado por aprovação, mostra o lançamento.
+  const abriuBaixa = useRef(!jaBaixar);
+  useEffect(() => {
+    if (!l || abriuBaixa.current) return;
+    abriuBaixa.current = true;
+    if (acoesDoLancamento(l).includes('baixar') && !travaPagamento(l.aprovacao)) { setBaixa(formBaixa(l, hojeLocal())); setAcao('baixar'); }
+  }, [l]);
+
+  const pedirAprovacao = async () => {
+    if (!l || enviando) return;
+    setEnviando(true);
+    try {
+      const sig = 'aprovacao' + l.id + l.aprovacao;
+      if (chave.current?.sig !== sig) chave.current = { sig, valor: novaChave() };
+      setL(await api.pedirAprovacao(l.id, chave.current.valor));
+      chave.current = null;
+      avisar?.('Aprovação pedida. O pagamento libera depois do sim.', 'ok');
+    } catch (e) { avisar?.(e instanceof Error ? e.message : 'Não foi possível pedir a aprovação.', 'erro'); }
+    finally { setEnviando(false); }
+  };
+  const copiar = async (texto: string, oque: string) => {
+    try { await navigator.clipboard.writeText(texto); avisar?.(`${oque} copiado.`, 'ok'); }
+    catch { avisar?.('Não foi possível copiar.', 'erro'); }
   };
 
   const abrir = (a: AcaoLancamento) => {
@@ -128,7 +158,10 @@ export function LancamentoDetalhe({ id, contas, formas, planos, aoVoltar, aoAbri
   if (vendoRecibo && l) return <Recibo id={l.id} aoVoltar={() => setVendoRecibo(false)} avisar={avisar} />;
 
   const recebe = l?.tipo === 'receber';
-  const acoes = l ? acoesDoLancamento(l) : [];
+  const emAberto = !!l && !l.excluido && l.status !== 'liquidado';
+  const travado = emAberto && travaPagamento(l?.aprovacao);
+  const acoes = l ? acoesDoLancamento(l).filter((a) => a !== 'baixar' || !travado) : [];
+  const meio = emAberto && recebe ? l?.meio_de_pagar : null;
   const resto = l && acao === 'baixar' ? restanteDaBaixa(l.valor, baixa.valor) : null;
   const status = !l ? null : l.excluido ? { rotulo: 'Excluído', cor: 'var(--text-mute)' }
     : l.status === 'liquidado' ? { rotulo: recebe ? 'Recebido' : 'Pago', cor: 'var(--ok)' }
@@ -185,10 +218,36 @@ export function LancamentoDetalhe({ id, contas, formas, planos, aoVoltar, aoAbri
                 </div>
               )}
 
+              {travado && l.aprovacao === 'pendente' && (
+                <div className="fd-aviso"><b>Espera aprovação</b><span>O botão de pagar volta quando o pagamento for aprovado.</span></div>
+              )}
+              {travado && l.aprovacao === 'rejeitado' && (
+                <div className="fd-aviso nao"><b>Pagamento não aprovado</b><span>{l.aprovacao_motivo ? `Motivo: ${l.aprovacao_motivo}` : 'Sem motivo informado.'}</span>
+                  <button className="oi-btn" disabled={enviando} onClick={pedirAprovacao}>{enviando ? 'Enviando…' : 'Pedir aprovação de novo'}</button></div>
+              )}
+              {emAberto && !recebe && l.aprovacao === 'aprovado' && <div className="fd-aviso sim"><b>Pagamento aprovado</b><span>Se o valor mudar, a aprovação é pedida de novo.</span></div>}
+              {meio && (
+                <section className="fd-meio" aria-label="Para o cliente pagar">
+                  <h3 className="fd-titulo">Para o cliente pagar</h3>
+                  <div className="fd-meios">
+                    {meio.pix_copia_cola && <button className="oi-btn" onClick={() => copiar(meio.pix_copia_cola!, 'Pix')}>Copiar Pix</button>}
+                    {meio.linha_digitavel && <button className="oi-btn" onClick={() => copiar(meio.linha_digitavel!, 'Código do boleto')}>Copiar boleto</button>}
+                    {meio.boleto_url && /^https:\/\//.test(meio.boleto_url) && <button className="oi-btn" onClick={() => void Browser.open({ url: meio.boleto_url! })}>Abrir PDF</button>}
+                  </div>
+                </section>
+              )}
+
               <dl className="ld-dados">
                 {linhas.filter(([, v]) => v).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}
               </dl>
               {l.observacao && <div className="ld-obs"><div className="p4-rotulo">Observação</div><p>{l.observacao}</p></div>}
+
+              {emAberto && !recebe && l.aprovacao === null && (
+                <button className="ld-link" disabled={enviando} onClick={pedirAprovacao}>
+                  <span>Precisa de um sim antes de pagar? <b className="fd-b">Pedir aprovação</b></span><i aria-hidden="true">›</i>
+                </button>
+              )}
+              <ComprovantesLancamento id={l.id} avisar={avisar} />
 
               <div className="p4-rotulo">Histórico</div>
               <ol className="ld-hist">
