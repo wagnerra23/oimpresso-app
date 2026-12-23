@@ -12,7 +12,7 @@ android {
         targetSdk 36
         // versionCode = run_number do workflow (cada envio à Play precisa de um número maior).
         versionCode Integer.parseInt(System.getenv('ANDROID_VERSION_CODE') ?: '1')
-        versionName '0.1.0'
+        versionName '0.2.0'
     }
 
     signingConfigs {

@@ -48,6 +48,17 @@
                     android:host="oimpresso.com"
                     android:pathPrefix="/fisio/p/" />
             </intent-filter>
+
+            <!-- O link do app que a associação manda (vivafibro.com.br/paciente/{token}) e a Carteira
+                 (/associacoes/m/{token}) abrem no app. O assetlinks.json do domínio lista este pacote. -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="vivafibro.com.br" android:pathPrefix="/paciente/" />
+                <data android:scheme="https" android:host="vivafibro.com.br" android:pathPrefix="/associacoes/m/" />
+                <data android:scheme="https" android:host="oimpresso.com" android:pathPrefix="/paciente/" />
+            </intent-filter>
         </activity>
     </application>
 </manifest>
