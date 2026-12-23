@@ -23,6 +23,7 @@ async function percorrer(nome, { largura, altura, tema, guardar }) {
   const ctx = await b.newContext({ viewport: { width: largura, height: altura }, deviceScaleFactor: 2, isMobile: true, hasTouch: true,
     locale: 'pt-BR', timezoneId: 'America/Sao_Paulo', colorScheme: tema });
   const p = await ctx.newPage();
+  p.setDefaultTimeout(8000);
   p.on('pageerror', (e) => problemas.push(`${nome}: ${e.message}`));
   const fotos = [];
   const foto = async (id, legenda) => {
@@ -42,6 +43,7 @@ async function percorrer(nome, { largura, altura, tema, guardar }) {
     });
     problemas.push(...achados.map((a) => `${nome}/${id}: ${a}`));
     if (!guardar) return;
+    if (nome === 'claro') console.log(`--- ${id}\n${(await p.locator('.oi-screen').innerText()).replace(/\n+/g, ' | ')}`);
     const arq = `${nome}-${id}.png`;
     await p.screenshot({ path: path.join(SAIDA, arq) });
     fotos.push([arq, legenda]);
@@ -55,7 +57,9 @@ async function percorrer(nome, { largura, altura, tema, guardar }) {
   await p.getByPlaceholder('Usuário ou e-mail').fill('demo');
   await p.getByPlaceholder('Senha').fill('demo123');
   await p.locator('button', { hasText: 'Entrar' }).last().click();
-  await p.locator('nav button', { hasText: 'Mais' }).click();
+  // A demo entra como dono: o app abre na Jana, sem a barra de baixo, e a navegação fica no menu (D17).
+  await p.getByRole('button', { name: 'Abrir menu' }).click();
+  await p.getByRole('dialog', { name: 'Menu' }).getByRole('button', { name: 'Mais', exact: true }).click();
   await p.locator('.ms-mod', { has: p.locator('b', { hasText: /^Financeiro$/ }) }).click();
   await p.locator('.fd-topo').waitFor();
   await foto('01-hoje', 'Hoje');
@@ -90,7 +94,7 @@ async function percorrer(nome, { largura, altura, tema, guardar }) {
   await p.locator('.fd-comp').scrollIntoViewIfNeeded();
   await foto('08-comprovante', 'Comprovante');
   await voltar();
-  await p.locator('nav button', { hasText: 'Mais' }).click();
+  await p.locator('nav.oi-tabbar button', { hasText: 'Mais' }).click();
   await p.locator('.ms-mod', { has: p.locator('b', { hasText: /^Pagamentos$/ }) }).click();
   await p.locator('.pg-perigo').first().click();
   await p.locator('#pg-motivo').fill('Cliente pagou na loja');
@@ -100,9 +104,10 @@ async function percorrer(nome, { largura, altura, tema, guardar }) {
 }
 
 fs.mkdirSync(SAIDA, { recursive: true });
-const claro = await percorrer('claro', { largura: 390, altura: 844, tema: 'light', guardar: true });
-const escuro = await percorrer('escuro', { largura: 390, altura: 844, tema: 'dark', guardar: true });
-await percorrer('estreito', { largura: 360, altura: 640, tema: 'light', guardar: false });
+const andar = (nome, o) => percorrer(nome, o).catch((e) => { problemas.push(`${nome}: ${e.message.split('\n').slice(0, 3).join(' ')}`); return []; });
+const claro = await andar('claro', { largura: 390, altura: 844, tema: 'light', guardar: true });
+const escuro = await andar('escuro', { largura: 390, altura: 844, tema: 'dark', guardar: true });
+await andar('estreito', { largura: 360, altura: 640, tema: 'light', guardar: false });
 
 for (const [nome, fotos, fundo, tinta] of [['claro', claro, '#e7e4df', '#1d1a15'], ['escuro', escuro, '#111315', '#ecebe7']]) {
   const g = await b.newPage({ viewport: { width: 1840, height: 1000 }, deviceScaleFactor: 1 });
