@@ -35,5 +35,11 @@ export function mensagemGerar(e: unknown): string {
   return x?.message || 'Não foi possível gerar o link.';
 }
 
+/** Motivo do cancelamento (UC-COB-15): o ERP exige de 5 a 200 letras. Devolve o texto pronto ou null. */
+export function motivoCancelamento(texto: string): string | null {
+  const t = texto.trim().replace(/\s+/g, ' ');
+  return t.length >= 5 ? t.slice(0, 200) : null;
+}
+
 /** Consultar o provedor e cancelar só fazem sentido com a cobrança em aberto. */
 export const emAberto = (s: StatusPagamento) => s === 'pendente' || s === 'vencido';

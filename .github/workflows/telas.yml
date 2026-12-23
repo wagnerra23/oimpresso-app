@@ -1,0 +1,40 @@
+name: telas
+
+# Prints das telas no build de demonstração (dados fictícios), para revisar lado a lado antes de aprovar.
+# Falha se uma tela estourar a largura do celular ou tiver toque menor que 44 px (scripts/telas.mjs).
+on:
+  pull_request:
+    paths: ['src/**', 'scripts/telas.mjs', '.github/workflows/telas.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: telas-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  telas:
+    name: Telas no celular
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build:demo
+      # Fora das dependências do app: só este job usa.
+      - run: npm install --no-save --no-audit --no-fund playwright@1.63.0
+      - run: npx playwright install --with-deps chromium
+      - run: node scripts/telas.mjs www telas
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: telas
+          path: |
+            telas
+            www
+          retention-days: 7

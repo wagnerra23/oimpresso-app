@@ -1,7 +1,7 @@
 // Prova 1 da regra mestre na tela 15: o corpo que vai ao ERP não carrega valor, mesmo quando a referência
 // escolhida na tela (que vem do ERP com o valor para exibir) é passada inteira.
 import { describe, expect, it } from 'vitest';
-import { corpoNovoLink, emAberto, mensagemGerar } from './pagamento-regras';
+import { corpoNovoLink, emAberto, mensagemGerar, motivoCancelamento } from './pagamento-regras';
 
 describe('corpoNovoLink', () => {
   const ref = { tipo: 'pedido' as const, id: 46, rotulo: 'Pedido #0046', cliente: 'Cliente', valor: 2315 };
@@ -35,6 +35,15 @@ describe('mensagemGerar', () => {
       .toContain('registre o pagamento na venda');
     expect(mensagemGerar({ status: 429, message: 'Too Many Attempts.' })).toBe('Muitas tentativas seguidas. Espere um minuto e tente de novo.');
     expect(mensagemGerar(null)).toBe('Não foi possível gerar o link.');
+  });
+});
+
+describe('motivoCancelamento', () => {
+  it('exige 5 letras e limita a 200, como o ERP (UC-COB-15)', () => {
+    expect(motivoCancelamento('  abc ')).toBeNull();
+    expect(motivoCancelamento('     ')).toBeNull();
+    expect(motivoCancelamento(' pagou   na loja ')).toBe('pagou na loja');
+    expect(motivoCancelamento('x'.repeat(300))).toHaveLength(200);
   });
 });
 

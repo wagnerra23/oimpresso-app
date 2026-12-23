@@ -75,15 +75,15 @@ export function permissaoNegada(e: unknown): boolean {
 }
 
 /** Mensagem do aviso para cada recusa do envio (tabela de erros do contrato). */
-export function erroDoEnvio(e: unknown): string {
+export function erroDoEnvio(e: unknown, onde: 'os' | 'lancamento' = 'os'): string {
   if (permissaoNegada(e)) return 'Sem permissão de câmera ou fotos. Libere nos ajustes do celular.';
   const campos = camposDoErro(e);
   if (campos.origem) return campos.origem;
   if (campos.arquivo) return campos.arquivo;
   if (e instanceof ErroApi || (e as { status?: unknown } | null)?.status) {
     const status = (e as { status: number }).status;
-    if (status === 403) return 'Seu usuário não pode anexar arquivos nesta OS.';
-    if (status === 404) return 'Esta OS não existe mais ou não é desta empresa.';
+    if (status === 403) return `Seu usuário não pode anexar arquivos ${onde === 'os' ? 'nesta OS' : 'neste lançamento'}.`;
+    if (status === 404) return `${onde === 'os' ? 'Esta OS' : 'Este lançamento'} não existe mais ou não é desta empresa.`;
     if (status === 413) return 'O arquivo passa de 10 MB.';
     if (status === 409) return 'Este envio ainda está em andamento. Aguarde um instante.';
     if (status === 429) return 'Muitos envios seguidos. Espere um minuto e tente de novo.';
