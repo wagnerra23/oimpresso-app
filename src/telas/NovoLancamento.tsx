@@ -17,13 +17,15 @@ const reais = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', curr
 const recuo = (codigo: string) => '\u00a0\u00a0\u00a0'.repeat(codigo.split('.').length - 1);
 
 /** `editar`: abre como "Alterar lançamento" (sem tipo nem repetição) e salva com PATCH; devolve o lançamento em `aoSalvar`. */
-export function NovoLancamento({ tipoInicial, contas, formas, planos, aoVoltar, aoCriar, avisar, editar, aoSalvar }: {
+export function NovoLancamento({ tipoInicial, contas, formas, planos, aoVoltar, aoCriar, aoChegarDepois, avisar, editar, aoSalvar }: {
   tipoInicial: TipoLancamento;
   contas: Array<{ id: number; nome: string; detalhe: string | null }>;
   formas?: string[];
   planos: Array<{ codigo: string; nome: string; tipo?: 'receita' | 'despesa' }>;
   aoVoltar: () => void;
   aoCriar: (tipo: TipoLancamento, recorrente: boolean) => void;
+  /** Gravou depois de a pessoa ter saído da tela: só recarregar a lista, sem fechar nada. */
+  aoChegarDepois?: () => void;
   avisar?: (texto: string, tom?: 'ok' | 'warn' | 'erro') => void;
   editar?: { id: number; inicial: FormLancamento };
   aoSalvar?: (l: LancamentoDetalhe) => void;
@@ -83,10 +85,12 @@ export function NovoLancamento({ tipoInicial, contas, formas, planos, aoVoltar, 
       avisar?.(f.repeticao === 'parcelado' ? `${corpo.parcelas} parcelas ${lado} lançadas.`
         : f.repeticao === 'recorrente' ? `Conta ${lado} lançada. A recorrência está na aba Recorrências.` : `Conta ${lado} lançada.`, 'ok');
       if (aberta.current) aoCriar(f.tipo, f.repeticao === 'recorrente');
+      else aoChegarDepois?.();
     } catch (x) {
       const st = (x as { status?: number } | null)?.status ?? 0;
       // Rede, 5xx e 409 (o mesmo lançamento ainda processando) mantêm a chave: o reenvio não duplica. Depois de um envio
-      // sem resposta, 401, 403 e 429 também mantêm: recusam este pedido, sem dizer se o primeiro gravou.
+      // sem resposta, 403 e 429 também mantêm: recusam este pedido, sem dizer se o primeiro gravou. (401 sai da conta, e
+      // sair esquece o pendente de propósito: outra pessoa pode entrar.)
       const recusado = st >= 400 && st < 500 && st !== 409 && (!semResposta || st === 400 || st === 422);
       if (recusado) { chave.current = null; largar(); setRetomado(null); }
       const campos = camposDoErro(x);

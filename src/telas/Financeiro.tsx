@@ -98,7 +98,8 @@ export function Financeiro({ voltar, avisar, abrirId }: { voltar?: ReactNode; av
   // Volta do detalhe recarregando: a ação feita lá (receber, excluir…) muda a lista e os totais.
   function fecharDetalhe() { setAberto(null); setJaBaixar(false); carregar(consulta, filtros); if (!semHoje) carregarDia(); }
   // Fechou o novo lançamento com um envio sem resposta: ele pode ter entrado, então a lista e o dia recarregam.
-  function fecharNovo() { setNovo(false); if (lancamentoPendente()) { carregar(consulta, filtros); if (!semHoje) carregarDia(); } }
+  function recarregar() { carregar(consulta, filtros); if (!semHoje) carregarDia(); }
+  function fecharNovo() { setNovo(false); if (lancamentoPendente()) recarregar(); }
   // "Ver todos" da aba Hoje: a lista de Lançamentos, do lado certo; em atraso = venceu até ontem.
   const verTodos = (tipo: 'receber' | 'pagar', atrasados = false) => {
     const ontem = (() => { const d = new Date(`${dia?.hoje ?? ''}T12:00:00Z`); d.setUTCDate(d.getUTCDate() - 1); return d.toISOString().slice(0, 10); })();
@@ -115,7 +116,7 @@ export function Financeiro({ voltar, avisar, abrirId }: { voltar?: ReactNode; av
     // Abre no lado que a tela mostra (só "A pagar" marcado → a pagar). Ao lançar, garante a caixa do lado marcada.
     const tipo = FILTRO_FINANCEIRO ? (situacoes.includes('a_receber') || !situacoes.includes('a_pagar') ? 'receber' : 'pagar') : (aba === 'pagar' ? 'pagar' : 'receber');
     return <NovoLancamento tipoInicial={tipo} contas={dados.contas} formas={dados.formas_pagamento} planos={dados.planos_conta ?? []} avisar={avisar}
-      aoVoltar={fecharNovo}
+      aoVoltar={fecharNovo} aoChegarDepois={recarregar}
       aoCriar={(t) => {
         setNovo(false);
         if (!semHoje) carregarDia();

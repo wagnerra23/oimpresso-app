@@ -189,7 +189,9 @@ it('Voltar no meio do envio: "+ Novo" traz o mesmo lançamento, reenviar não du
   await abrirFinanceiro(); await tocar('+ Novo'); await lancar(); await voltar();
   await tocar('+ Novo');
   expect(tela.querySelector<HTMLInputElement>('#nl-descricao')!.value).toBe('Venda X');
+  const lidas = enviados('/financeiro', 'GET').length;
   await act(async () => responder()); await espera();
+  expect(enviados('/financeiro', 'GET').length).toBe(lidas + 1); // a lista atrás recarrega
   expect(tela.querySelector('#nl-descricao')).not.toBeNull(); // segue aberta, com o que a pessoa vê
   await tocar('Lançar a receber');
   expect(new Set(enviados('/lancamentos').map((r) => r.headers['Idempotency-Key'])).size).toBe(1);
