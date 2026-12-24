@@ -1,0 +1,68 @@
+name: aparelho
+
+# Percorre o Financeiro de demonstração (dados fictícios) num Android emulado: um antigo e fraco e um novo.
+# Gira a tela, liga o escuro e a letra grande, tira a rede, sai e volta. Não assina, não publica e não usa segredo.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: ['android/**', 'capacitor.config.json', 'scripts/aparelho.py', '.github/workflows/aparelho.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: aparelho-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  android:
+    name: Android ${{ matrix.nome }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { nome: 'antigo e fraco', api: 30, imagem: google_apis, tela: 720x1280, densidade: 320, memoria: 2048 }
+          - { nome: 'novo', api: 35, imagem: google_apis, tela: 1080x2400, densidade: 420, memoria: 4096 }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build:demo
+      - run: npx cap sync android
+      - name: APK de demonstração
+        working-directory: android
+        run: chmod +x gradlew && ./gradlew --no-daemon -q assembleDebug
+      - name: Aceleração do emulador
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: Liga o emulador e percorre
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
+          IMG="system-images;android-${{ matrix.api }};${{ matrix.imagem }};x86_64"
+          yes 2>/dev/null | sdkmanager --install "$IMG" emulator platform-tools > /dev/null || true
+          echo no | avdmanager create avd -n qa -k "$IMG" --force > /dev/null
+          emulator -avd qa -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory ${{ matrix.memoria }} -cores 2 > /tmp/emulador.log 2>&1 &
+          adb wait-for-device
+          timeout 420 bash -c 'until [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" = 1 ]; do sleep 3; done'
+          adb shell wm size ${{ matrix.tela }} && adb shell wm density ${{ matrix.densidade }}
+          for a in window_animation_scale transition_animation_scale animator_duration_scale; do adb shell settings put global $a 0; done
+          sleep 15
+          python3 scripts/aparelho.py android/app/build/outputs/apk/debug/app-debug.apk aparelho
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: aparelho-${{ matrix.api }}
+          path: aparelho
+          retention-days: 7
