@@ -11,6 +11,7 @@ import type { CorpoVenda, ProdutoVenda } from './venda';
 import type { NovoLinkPagamento, TipoReferencia } from './pagamento-regras';
 import { completarAjustes, type AjustesEmpresa } from './ajustes-regras';
 import { guardarAjustes, limparAjustes } from './ajustes';
+import { limparPendente } from './lancamento-pendente';
 import type { corpoAcao, MudancaEtapa } from './pedido-acao-regras';
 import { normalizarDetalhe, normalizarLista } from './pedido-passos';
 import type { CorpoEntrega } from './entrega-regras';
@@ -695,6 +696,8 @@ export interface LancamentoDetalhe extends Lancamento {
   origem_id: number | null;
   /** Por que não foi aprovado (só com `aprovacao` rejeitado). */
   aprovacao_motivo?: string | null;
+  /** Valor novo pedido por quem não é o dono, à espera de o dono confirmar; até lá `valor` é o que vale. */
+  valor_pedido?: number | null;
   /** Só em título a receber em aberto com cobrança ativa. */
   meio_de_pagar?: MeioDePagar | null;
 }
@@ -922,6 +925,7 @@ export async function entrar(usuario: string, senha: string): Promise<void> {
 export async function sair(): Promise<void> {
   token = null;
   limparAjustes();
+  limparPendente();
   // A biometria é escolha de quem ligou (ADR 0432): saiu da conta, desliga e apaga o token seguro.
   await marcarDesligada();
   if (DEMO) { demo.sair(); return; }

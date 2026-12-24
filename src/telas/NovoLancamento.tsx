@@ -6,6 +6,7 @@ import { api, camposDoErro, NOVA_RECORRENCIA, type LancamentoDetalhe, type Pesso
 import { FORMAS_PADRAO, lerValor } from '../financeiro-filtros';
 import { contaAnalitica, corpoAlteracao, corpoLancamento, formVazio, mudancasAlteracao, FREQUENCIAS, MAX_PARCELAS, planosDoTipo, previaParcelas, proximaRecorrencia, REPETICOES,
   validarLancamento, type FormLancamento, type TipoLancamento } from '../lancamento-regras';
+import { guardarPendente, lancamentoPendente, limparPendente } from '../lancamento-pendente';
 import { novaChave } from '../venda';
 import { useVoltar } from '../voltar';
 import { Cabecalho } from './NovaOs';
@@ -27,11 +28,13 @@ export function NovoLancamento({ tipoInicial, contas, formas, planos, aoVoltar, 
   editar?: { id: number; inicial: FormLancamento };
   aoSalvar?: (l: LancamentoDetalhe) => void;
 }) {
-  const [f, setF] = useState<FormLancamento>(() => editar?.inicial ?? formVazio(tipoInicial, hojeLocal()));
+  // Envio anterior sem resposta: volta com o que foi digitado e a mesma chave, para reenviar sem duplicar.
+  const [retomado, setRetomado] = useState(() => (editar ? null : lancamentoPendente()));
+  const [f, setF] = useState<FormLancamento>(() => editar?.inicial ?? retomado?.form ?? formVazio(tipoInicial, hojeLocal()));
   const [erros, setErros] = useState<Record<string, string>>({});
   const [salvando, setSalvando] = useState(false);
   const [buscando, setBuscando] = useState(false);
-  const chave = useRef<{ sig: string; valor: string } | null>(null);
+  const chave = useRef<{ sig: string; valor: string } | null>(retomado?.chave ?? null);
   // Alterar: lista antes→depois aguardando o "Confirmar".
   const [confirmando, setConfirmando] = useState<Array<{ campo: string; antes: string; depois: string }> | null>(null);
   useVoltar(buscando, () => setBuscando(false));
@@ -67,6 +70,7 @@ export function NovoLancamento({ tipoInicial, contas, formas, planos, aoVoltar, 
     try {
       await api.criarLancamento(corpo, chave.current.valor);
       chave.current = null;
+      limparPendente();
       const lado = f.tipo === 'receber' ? 'a receber' : 'a pagar';
       avisar?.(f.repeticao === 'parcelado' ? `${corpo.parcelas} parcelas ${lado} lançadas.`
         : f.repeticao === 'recorrente' ? `Conta ${lado} lançada. A recorrência está na aba Recorrências.` : `Conta ${lado} lançada.`, 'ok');
@@ -74,7 +78,8 @@ export function NovoLancamento({ tipoInicial, contas, formas, planos, aoVoltar, 
     } catch (x) {
       const st = (x as { status?: number } | null)?.status ?? 0;
       // Rede, 5xx e 409 (o mesmo lançamento ainda processando) mantêm a chave: o reenvio não duplica.
-      if (st >= 400 && st < 500 && st !== 409) chave.current = null;
+      if (st >= 400 && st < 500 && st !== 409) { chave.current = null; limparPendente(); setRetomado(null); }
+      else guardarPendente({ form: f, chave: chave.current! });
       const campos = camposDoErro(x);
       if (Object.keys(campos).length) setErros(campos);
       avisar?.(x instanceof Error ? x.message : 'Não foi possível lançar.', 'erro');
@@ -91,7 +96,8 @@ export function NovoLancamento({ tipoInicial, contas, formas, planos, aoVoltar, 
       const novo = await api.alterarLancamento(editar.id, corpo, chave.current.valor);
       chave.current = null;
       setConfirmando(null);
-      avisar?.('Alterações salvas.', 'ok');
+      if (novo.valor_pedido != null) avisar?.('O valor novo espera o dono confirmar. O resto foi salvo.', 'warn');
+      else avisar?.('Alterações salvas.', 'ok');
       aoSalvar?.(novo);
     } catch (x) {
       const st = (x as { status?: number } | null)?.status ?? 0;
@@ -121,6 +127,11 @@ export function NovoLancamento({ tipoInicial, contas, formas, planos, aoVoltar, 
       <Cabecalho titulo={editar ? 'Alterar lançamento' : 'Novo lançamento'} rotulo={editar ? (f.tipo === 'receber' ? 'Conta a receber' : 'Conta a pagar') : 'Financeiro'} aoVoltar={aoVoltar} />
       <div className="oi-scroll">
         <div className="pd-corpo np-form">
+          {retomado && (
+            <div className="fd-aviso" role="status"><b>O último envio ficou sem resposta</b>
+              <span>Enviar de novo sem mudar nada não cria outro lançamento. Se for mudar, confira antes na lista se ele entrou.</span>
+              <button className="oi-btn" disabled={salvando} onClick={() => { limparPendente(); chave.current = null; setRetomado(null); setErros({}); setF(formVazio(tipoInicial, hojeLocal())); }}>Começar outro</button></div>
+          )}
           {!editar && (
             <div className="np-seg" role="radiogroup" aria-label="Tipo do lançamento">
               {(['receber', 'pagar'] as const).map((t) => (
