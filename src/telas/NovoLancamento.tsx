@@ -6,6 +6,7 @@ import { api, camposDoErro, NOVA_RECORRENCIA, type LancamentoDetalhe, type Pesso
 import { FORMAS_PADRAO, lerValor } from '../financeiro-filtros';
 import { contaAnalitica, corpoAlteracao, corpoLancamento, formVazio, mudancasAlteracao, FREQUENCIAS, MAX_PARCELAS, planosDoTipo, previaParcelas, proximaRecorrencia, REPETICOES,
   validarLancamento, type FormLancamento, type TipoLancamento } from '../lancamento-regras';
+import { guardarPendente, lancamentoPendente, limparPendente } from '../lancamento-pendente';
 import { novaChave } from '../venda';
 import { useVoltar } from '../voltar';
 import { Cabecalho } from './NovaOs';
@@ -16,22 +17,29 @@ const reais = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', curr
 const recuo = (codigo: string) => '\u00a0\u00a0\u00a0'.repeat(codigo.split('.').length - 1);
 
 /** `editar`: abre como "Alterar lançamento" (sem tipo nem repetição) e salva com PATCH; devolve o lançamento em `aoSalvar`. */
-export function NovoLancamento({ tipoInicial, contas, formas, planos, aoVoltar, aoCriar, avisar, editar, aoSalvar }: {
+export function NovoLancamento({ tipoInicial, contas, formas, planos, aoVoltar, aoCriar, aoChegarDepois, avisar, editar, aoSalvar }: {
   tipoInicial: TipoLancamento;
   contas: Array<{ id: number; nome: string; detalhe: string | null }>;
   formas?: string[];
   planos: Array<{ codigo: string; nome: string; tipo?: 'receita' | 'despesa' }>;
   aoVoltar: () => void;
   aoCriar: (tipo: TipoLancamento, recorrente: boolean) => void;
+  /** Gravou depois de a pessoa ter saído da tela: só recarregar a lista, sem fechar nada. */
+  aoChegarDepois?: () => void;
   avisar?: (texto: string, tom?: 'ok' | 'warn' | 'erro') => void;
   editar?: { id: number; inicial: FormLancamento };
   aoSalvar?: (l: LancamentoDetalhe) => void;
 }) {
-  const [f, setF] = useState<FormLancamento>(() => editar?.inicial ?? formVazio(tipoInicial, hojeLocal()));
+  // Envio anterior sem resposta: volta com o que foi digitado e a mesma chave, para reenviar sem duplicar.
+  const [retomado, setRetomado] = useState(() => (editar ? null : lancamentoPendente()));
+  const [f, setF] = useState<FormLancamento>(() => editar?.inicial ?? retomado?.form ?? formVazio(tipoInicial, hojeLocal()));
   const [erros, setErros] = useState<Record<string, string>>({});
   const [salvando, setSalvando] = useState(false);
   const [buscando, setBuscando] = useState(false);
-  const chave = useRef<{ sig: string; valor: string } | null>(null);
+  const chave = useRef<{ sig: string; valor: string } | null>(retomado?.chave ?? null);
+  // Voltar durante o envio desmonta a tela: a resposta que chega depois não pode fechar outro formulário.
+  const aberta = useRef(true);
+  useEffect(() => { aberta.current = true; return () => { aberta.current = false; }; }, []);
   // Alterar: lista antes→depois aguardando o "Confirmar".
   const [confirmando, setConfirmando] = useState<Array<{ campo: string; antes: string; depois: string }> | null>(null);
   useVoltar(buscando, () => setBuscando(false));
@@ -63,18 +71,28 @@ export function NovoLancamento({ tipoInicial, contas, formas, planos, aoVoltar, 
     const corpo = corpoLancamento(f);
     const sig = JSON.stringify(corpo);
     if (chave.current?.sig !== sig) chave.current = { sig, valor: novaChave() };
+    const enviada = chave.current;
+    // Já houve um envio com esta chave sem resposta: o servidor pode ter gravado aquele.
+    const semResposta = lancamentoPendente()?.chave.valor === enviada.valor;
+    const largar = () => { if (lancamentoPendente()?.chave.valor === enviada.valor) limparPendente(); };
+    guardarPendente({ form: f, chave: enviada }); // antes de enviar: quem tocar em Voltar no meio reencontra este lançamento
     setSalvando(true);
     try {
-      await api.criarLancamento(corpo, chave.current.valor);
+      await api.criarLancamento(corpo, enviada.valor);
       chave.current = null;
+      largar();
       const lado = f.tipo === 'receber' ? 'a receber' : 'a pagar';
       avisar?.(f.repeticao === 'parcelado' ? `${corpo.parcelas} parcelas ${lado} lançadas.`
         : f.repeticao === 'recorrente' ? `Conta ${lado} lançada. A recorrência está na aba Recorrências.` : `Conta ${lado} lançada.`, 'ok');
-      aoCriar(f.tipo, f.repeticao === 'recorrente');
+      if (aberta.current) aoCriar(f.tipo, f.repeticao === 'recorrente');
+      else aoChegarDepois?.();
     } catch (x) {
       const st = (x as { status?: number } | null)?.status ?? 0;
-      // Rede, 5xx e 409 (o mesmo lançamento ainda processando) mantêm a chave: o reenvio não duplica.
-      if (st >= 400 && st < 500 && st !== 409) chave.current = null;
+      // Rede, 5xx e 409 (o mesmo lançamento ainda processando) mantêm a chave: o reenvio não duplica. Depois de um envio
+      // sem resposta, 403 e 429 também mantêm: recusam este pedido, sem dizer se o primeiro gravou. (401 sai da conta, e
+      // sair esquece o pendente de propósito: outra pessoa pode entrar.)
+      const recusado = st >= 400 && st < 500 && st !== 409 && (!semResposta || st === 400 || st === 422);
+      if (recusado) { chave.current = null; largar(); setRetomado(null); }
       const campos = camposDoErro(x);
       if (Object.keys(campos).length) setErros(campos);
       avisar?.(x instanceof Error ? x.message : 'Não foi possível lançar.', 'erro');
@@ -91,7 +109,8 @@ export function NovoLancamento({ tipoInicial, contas, formas, planos, aoVoltar, 
       const novo = await api.alterarLancamento(editar.id, corpo, chave.current.valor);
       chave.current = null;
       setConfirmando(null);
-      avisar?.('Alterações salvas.', 'ok');
+      if (novo.valor_pedido != null) avisar?.('O valor novo espera o dono confirmar. O resto foi salvo.', 'warn');
+      else avisar?.('Alterações salvas.', 'ok');
       aoSalvar?.(novo);
     } catch (x) {
       const st = (x as { status?: number } | null)?.status ?? 0;
@@ -121,6 +140,11 @@ export function NovoLancamento({ tipoInicial, contas, formas, planos, aoVoltar, 
       <Cabecalho titulo={editar ? 'Alterar lançamento' : 'Novo lançamento'} rotulo={editar ? (f.tipo === 'receber' ? 'Conta a receber' : 'Conta a pagar') : 'Financeiro'} aoVoltar={aoVoltar} />
       <div className="oi-scroll">
         <div className="pd-corpo np-form">
+          {retomado && (
+            <div className="fd-aviso" role="status"><b>O último envio ficou sem resposta</b>
+              <span>Enviar de novo sem mudar nada não cria outro lançamento. Se for mudar, confira antes na lista se ele entrou.</span>
+              <button className="oi-btn" disabled={salvando} onClick={() => { limparPendente(); chave.current = null; setRetomado(null); setErros({}); setF(formVazio(tipoInicial, hojeLocal())); }}>Começar outro</button></div>
+          )}
           {!editar && (
             <div className="np-seg" role="radiogroup" aria-label="Tipo do lançamento">
               {(['receber', 'pagar'] as const).map((t) => (

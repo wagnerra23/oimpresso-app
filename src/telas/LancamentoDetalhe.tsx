@@ -218,6 +218,9 @@ export function LancamentoDetalhe({ id, contas, formas, planos, aoVoltar, aoAbri
                 </div>
               )}
 
+              {emAberto && l.valor_pedido != null && (
+                <div className="fd-aviso"><b>Valor novo espera o dono</b><span>Pedido: {reais(l.valor_pedido)}. Até ele confirmar, vale {reais(l.valor)}.</span></div>
+              )}
               {travado && l.aprovacao === 'pendente' && (
                 <div className="fd-aviso"><b>Espera aprovação</b><span>O botão de pagar volta quando o pagamento for aprovado.</span></div>
               )}
