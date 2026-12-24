@@ -32,9 +32,13 @@ def tela():
         time.sleep(1)
     else:
         return []
-    itens = []
+    itens, campos = [], 0
     for n in ET.fromstring(x).iter('node'):
         t = (n.get('text') or n.get('content-desc') or n.get('hint') or '').strip()
+        if n.get('class', '').endswith('EditText'):
+            # O Android entrega o rótulo do campo ao leitor de tela, mas não ao dump: o campo vai pela ordem na tela.
+            campos += 1
+            t = f'[campo {campos}] {t}'
         b = [int(v) for v in re.findall(r'-?\d+', n.get('bounds', '')) or [0, 0, 0, 0]]
         if b[2] > b[0] and b[3] > b[1]:
             itens.append((t, b, n.get('class', '')))
@@ -89,11 +93,11 @@ def abrir_app():
 
 def entrar():
     abrir_app()
-    if achar(r'Usuário ou e-mail', 90) is None:
+    if achar(r'^\[campo 2\]', 90) is None:
         raise RuntimeError('a tela de entrada não abriu: ' + ' | '.join(t for t, *_ in tela() if t)[:400])
-    tocar(r'Usuário ou e-mail')
+    tocar(r'^\[campo 1\]')
     adb('shell', 'input', 'text', 'demo')
-    tocar(r'^Senha')
+    tocar(r'^\[campo 2\]')
     adb('shell', 'input', 'text', 'demo123')
     adb('shell', 'input', 'keyevent', '111')  # fecha o teclado sem voltar
     time.sleep(1)
@@ -115,7 +119,7 @@ def roteiro():
     financeiro()
     conferir('Hoje', r'Pagar hoje', r'Receber hoje')
     tocar(r'^Pagar$')
-    conferir('Pagar', r'Valor pago', r'Confirmar pagamento')
+    conferir('Pagar', r'\[campo 1\]', r'Confirmar pagamento')
     adb('shell', 'settings', 'put', 'system', 'accelerometer_rotation', '0')
     adb('shell', 'settings', 'put', 'system', 'user_rotation', '1')
     time.sleep(3)
@@ -147,20 +151,20 @@ def roteiro():
     tocar(r'^Lançamentos$')
     conferir('Lançamentos', r'Saldo do mês')
     tocar(r'\+ Novo')
-    conferir('Novo lançamento', r'Descrição', r'Valor')
+    conferir('Novo lançamento', r'\[campo 2\]', r'Salvar|Lançar')
     adb('shell', 'settings', 'put', 'system', 'font_scale', '1.3')
     time.sleep(6)
     vivo('letra grande')
-    if achar(r'Usuário ou e-mail', 4):
+    if achar(r'Use o mesmo usuário', 4):
         entrar()
     adb('shell', 'am', 'force-stop', PACOTE)
     abrir_app()
-    if achar(r'Usuário ou e-mail', 20):
+    if achar(r'Use o mesmo usuário', 20):
         entrar()
     financeiro()
     conferir('Hoje com letra grande', r'Pagar hoje')
     tocar(r'^Pagar$')
-    conferir('Pagar com letra grande', r'Valor pago')
+    conferir('Pagar com letra grande', r'\[campo 1\]')
 
 
 print(adb('install', '-r', '-g', APK, tempo=300).strip())
