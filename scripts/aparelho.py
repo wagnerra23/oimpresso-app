@@ -176,6 +176,8 @@ except Exception as e:  # noqa: BLE001 — o motivo vai para o relatório
         f.write(adb('exec-out', 'screencap', '-p', bruto=True))
 log = adb('logcat', '-d')
 for linha in log.splitlines():
+    if 'Error injecting safe area CSS' in linha:  # aviso do Capacitor antes de a página existir
+        continue
     if 'FATAL EXCEPTION' in linha or ('Capacitor/Console' in linha and ' E ' in linha):
         falhas.append('log: ' + linha[-300:])
 print('\nPassos:', len(passos))

@@ -1,6 +1,7 @@
 name: aparelho
 
-# Percorre o Financeiro de demonstração (dados fictícios) num Android emulado: um antigo e fraco e um novo.
+# Percorre o Financeiro de demonstração (dados fictícios) num Android emulado: um pequeno e fraco e um novo.
+# A imagem do Android 11 traz o navegador interno 83, em que o app abre em branco (precisa do 107); por isso o fraco é o 14.
 # Gira a tela, liga o escuro e a letra grande, tira a rede, sai e volta. Não assina, não publica e não usa segredo.
 on:
   workflow_dispatch:
@@ -23,7 +24,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { nome: 'antigo e fraco', api: 30, imagem: google_apis, tela: 720x1280, densidade: 320, memoria: 2048 }
+          - { nome: 'pequeno e fraco', api: 34, imagem: google_apis, tela: 720x1280, densidade: 320, memoria: 2048 }
           - { nome: 'novo', api: 35, imagem: google_apis, tela: 1080x2400, densidade: 420, memoria: 4096 }
     steps:
       - uses: actions/checkout@v4
@@ -35,6 +36,7 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
+          cache: gradle
       - run: npm ci --no-audit --no-fund
       - run: npm run build:demo
       - run: npx cap sync android
