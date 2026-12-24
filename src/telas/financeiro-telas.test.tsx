@@ -182,6 +182,32 @@ it('lançamento sem resposta: "Começar outro" limpa o formulário e usa chave n
   expect(lancamentoPendente()).toBeNull();
 });
 
+it('Voltar no meio do envio: "+ Novo" traz o mesmo lançamento, reenviar não duplica, e a resposta atrasada não fecha a tela aberta', async () => {
+  banco = [];
+  let responder = () => {};
+  antes.push({ uma: true, se: (r) => r.method === 'POST' && r.url.endsWith('/lancamentos'), resp: (r) => { const v = gravar(r); return new Promise((ok) => { responder = () => ok(v); }); } });
+  await abrirFinanceiro(); await tocar('+ Novo'); await lancar(); await voltar();
+  await tocar('+ Novo');
+  expect(tela.querySelector<HTMLInputElement>('#nl-descricao')!.value).toBe('Venda X');
+  await act(async () => responder()); await espera();
+  expect(tela.querySelector('#nl-descricao')).not.toBeNull(); // segue aberta, com o que a pessoa vê
+  await tocar('Lançar a receber');
+  expect(new Set(enviados('/lancamentos').map((r) => r.headers['Idempotency-Key'])).size).toBe(1);
+  expect(banco).toHaveLength(1);
+  expect(lancamentoPendente()).toBeNull();
+});
+
+it('depois de um envio sem resposta, recusa que não fala do lançamento (429) mantém a chave', async () => {
+  banco = [];
+  await abrirFinanceiro(); await tocar('+ Novo'); caiDepoisDeGravar('/lancamentos'); await lancar();
+  antes.push({ uma: true, se: (r) => r.method === 'POST', resp: () => recusa(429, 'limite', 'Muitos pedidos. Espere um pouco.') });
+  await tocar('Lançar a receber');
+  expect(lancamentoPendente()).not.toBeNull();
+  await tocar('Lançar a receber');
+  expect(new Set(enviados('/lancamentos').map((r) => r.headers['Idempotency-Key'])).size).toBe(1);
+  expect(banco).toHaveLength(1);
+});
+
 it('lançamento recusado pelo ERP mostra o erro no campo e não fica como envio pendente', async () => {
   await abrirFinanceiro(); await tocar('+ Novo');
   antes.push({ uma: true, se: (r) => r.method === 'POST', resp: () => recusa(422, 'validacao', 'Confira os campos.', { descricao: 'Descrição repetida.' }) });

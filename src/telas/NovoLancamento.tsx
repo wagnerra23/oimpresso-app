@@ -35,6 +35,9 @@ export function NovoLancamento({ tipoInicial, contas, formas, planos, aoVoltar, 
   const [salvando, setSalvando] = useState(false);
   const [buscando, setBuscando] = useState(false);
   const chave = useRef<{ sig: string; valor: string } | null>(retomado?.chave ?? null);
+  // Voltar durante o envio desmonta a tela: a resposta que chega depois não pode fechar outro formulário.
+  const aberta = useRef(true);
+  useEffect(() => { aberta.current = true; return () => { aberta.current = false; }; }, []);
   // Alterar: lista antes→depois aguardando o "Confirmar".
   const [confirmando, setConfirmando] = useState<Array<{ campo: string; antes: string; depois: string }> | null>(null);
   useVoltar(buscando, () => setBuscando(false));
@@ -66,20 +69,26 @@ export function NovoLancamento({ tipoInicial, contas, formas, planos, aoVoltar, 
     const corpo = corpoLancamento(f);
     const sig = JSON.stringify(corpo);
     if (chave.current?.sig !== sig) chave.current = { sig, valor: novaChave() };
+    const enviada = chave.current;
+    // Já houve um envio com esta chave sem resposta: o servidor pode ter gravado aquele.
+    const semResposta = lancamentoPendente()?.chave.valor === enviada.valor;
+    const largar = () => { if (lancamentoPendente()?.chave.valor === enviada.valor) limparPendente(); };
+    guardarPendente({ form: f, chave: enviada }); // antes de enviar: quem tocar em Voltar no meio reencontra este lançamento
     setSalvando(true);
     try {
-      await api.criarLancamento(corpo, chave.current.valor);
+      await api.criarLancamento(corpo, enviada.valor);
       chave.current = null;
-      limparPendente();
+      largar();
       const lado = f.tipo === 'receber' ? 'a receber' : 'a pagar';
       avisar?.(f.repeticao === 'parcelado' ? `${corpo.parcelas} parcelas ${lado} lançadas.`
         : f.repeticao === 'recorrente' ? `Conta ${lado} lançada. A recorrência está na aba Recorrências.` : `Conta ${lado} lançada.`, 'ok');
-      aoCriar(f.tipo, f.repeticao === 'recorrente');
+      if (aberta.current) aoCriar(f.tipo, f.repeticao === 'recorrente');
     } catch (x) {
       const st = (x as { status?: number } | null)?.status ?? 0;
-      // Rede, 5xx e 409 (o mesmo lançamento ainda processando) mantêm a chave: o reenvio não duplica.
-      if (st >= 400 && st < 500 && st !== 409) { chave.current = null; limparPendente(); setRetomado(null); }
-      else guardarPendente({ form: f, chave: chave.current! });
+      // Rede, 5xx e 409 (o mesmo lançamento ainda processando) mantêm a chave: o reenvio não duplica. Depois de um envio
+      // sem resposta, 401, 403 e 429 também mantêm: recusam este pedido, sem dizer se o primeiro gravou.
+      const recusado = st >= 400 && st < 500 && st !== 409 && (!semResposta || st === 400 || st === 422);
+      if (recusado) { chave.current = null; largar(); setRetomado(null); }
       const campos = camposDoErro(x);
       if (Object.keys(campos).length) setErros(campos);
       avisar?.(x instanceof Error ? x.message : 'Não foi possível lançar.', 'erro');
