@@ -137,7 +137,7 @@ export function aposSucesso(f: Fila, local: string, idDoErp?: number): Fila {
   return { ...f, itens, ids: limparIds(itens, ids) };
 }
 
-/** Falha sem resposta definitiva (rede, 5xx, 429, sessão): fica como está para a próxima tentativa. Recusa do ERP
+/** Falha sem resposta definitiva (rede, 5xx, 429, sessão, versão antiga): fica como está para a próxima tentativa. Recusa do ERP
  *  (4xx): fica parada e visível com a mensagem, até o operador descartar. */
 export function aposFalha(f: Fila, local: string, tipo: 'tentar_de_novo' | 'recusado', mensagem: string): Fila {
   return {
@@ -148,9 +148,10 @@ export function aposFalha(f: Fila, local: string, tipo: 'tentar_de_novo' | 'recu
   };
 }
 
-/** Só a recusa do ERP (4xx que não é limite de tentativas nem sessão) para a fila. */
+/** Só a recusa do ERP para a fila. Limite de tentativas, sessão e versão antiga (426) não são recusa: o apontamento sobe
+ *  depois de esperar, entrar de novo ou atualizar o aplicativo. */
 export function tipoDaFalha(status: number): 'tentar_de_novo' | 'recusado' {
-  return status === 0 || status >= 500 || status === 429 || status === 401 ? 'tentar_de_novo' : 'recusado';
+  return status === 0 || status >= 500 || status === 429 || status === 426 || status === 401 ? 'tentar_de_novo' : 'recusado';
 }
 
 /** O operador descarta um item RECUSADO (e o que dependia dele: o pausar/concluir/corrigir de um início recusado).

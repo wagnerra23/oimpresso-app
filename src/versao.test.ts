@@ -1,5 +1,8 @@
 // A versão enviada ao ERP é a mesma do pacote, e a resposta 426 leva à tela de atualizar sem apagar o acesso.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import fluxoAndroid from '../.github/workflows/android-release.yml?raw';
+import gradle from '../android/app/build.gradle?raw';
+import xcode from '../ios/App/App.xcodeproj/project.pbxproj?raw';
 import pacote from '../package.json';
 
 const request = vi.fn();
@@ -23,6 +26,12 @@ beforeEach(async () => { request.mockReset(); remove.mockReset(); for (const k o
 describe('versão do aplicativo', () => {
   it('é a mesma do package.json', () => {
     expect(VERSAO).toBe(pacote.version);
+  });
+
+  it('é a mesma que vai às lojas e ao log de falhas', () => {
+    expect(gradle).toContain(`versionName "${VERSAO}"`);
+    expect([...xcode.matchAll(/MARKETING_VERSION = ([^;]+);/g)].map((m) => m[1])).toEqual([VERSAO, VERSAO]);
+    expect(fluxoAndroid).toContain(`oimpresso-app@${VERSAO}+`);
   });
 
   it('vai em todo pedido', async () => {

@@ -34,6 +34,12 @@ describe('fila do apontamento — ordem e reenvio', () => {
     expect(p.item.tentativas).toBe(5);
   });
 
+  it('426 (versão antiga) guarda o apontamento para depois de atualizar, sem virar recusado', () => {
+    const a = item({});
+    const f = aposFalha(encher(a), a.local, tipoDaFalha(426), 'Atualize para continuar.');
+    expect(proximoEnvio(f, 'marcos')?.item).toMatchObject({ local: a.local, chave: a.chave, estado: 'pendente', tentativas: 1 });
+  });
+
   it('só sai da fila com a confirmação do servidor', () => {
     const a = item({});
     let f = encher(a);
