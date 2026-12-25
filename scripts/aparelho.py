@@ -95,8 +95,11 @@ def entrar():
     abrir_app()
     if achar(r'^\[campo 2\]', 90) is None:
         raise RuntimeError('a tela de entrada não abriu: ' + ' | '.join(t for t, *_ in tela() if t)[:400])
-    tocar(r'^\[campo 1\]')
-    adb('shell', 'input', 'text', 'demo')
+    for _ in range(3):  # aparelho lento: o teclado ainda abrindo perde o que foi digitado
+        tocar(r'^\[campo 1\]')
+        adb('shell', 'input', 'text', 'demo')
+        if achar(r'^\[campo 1\].*demo', 5):
+            break
     tocar(r'^\[campo 2\]')
     adb('shell', 'input', 'text', 'demo123')
     adb('shell', 'input', 'keyevent', '111')  # fecha o teclado sem voltar

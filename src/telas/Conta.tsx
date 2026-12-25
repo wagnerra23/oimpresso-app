@@ -2,11 +2,12 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Capacitor } from '@capacitor/core';
 import { Browser } from '@capacitor/browser';
-import { DEMO, desligarBiometria, ligarBiometria, sair } from '../api';
+import { DEMO, desligarBiometria, encerrarAcesso, ligarBiometria } from '../api';
 import { ativarLembrete } from '../push';
 import { useAjustes } from '../ajustes';
 import { biometriaLigada, celularTemBiometria } from '../biometria';
 import { ofereceBiometria } from '../biometria-regras';
+import { VERSAO } from '../versao';
 import { IconeDigital } from './Login';
 import logo from '../assets/oimpresso-logo.png';
 
@@ -14,6 +15,7 @@ type Aviso = (texto: string, tom?: 'ok' | 'warn' | 'erro') => void;
 
 export function Conta({ aoSair, avisar, voltar }: { aoSair: () => void; avisar: Aviso; voltar?: ReactNode }) {
   const [ativando, setAtivando] = useState(false);
+  const [saindo, setSaindo] = useState(false);
   const ajustes = useAjustes();
   // P9: null = ainda conferindo o celular.
   const [celularTem, setCelularTem] = useState<boolean | null>(null);
@@ -130,13 +132,14 @@ export function Conta({ aoSair, avisar, voltar }: { aoSair: () => void; avisar: 
           </div>
         </div>
         <div className="oi-section">
-          <button className="oi-btn block" style={{ minHeight: 48, color: 'var(--danger)' }} onClick={async () => { await sair(); aoSair(); }}>
-            Sair
+          <button className="oi-btn block" style={{ minHeight: 48, color: 'var(--danger)' }} disabled={saindo}
+            onClick={async () => { setSaindo(true); await encerrarAcesso(); aoSair(); }}>
+            {saindo ? 'Saindo…' : 'Sair'}
           </button>
         </div>
         <div className="oi-section" style={{ textAlign: 'center', color: 'var(--text-mute)', fontSize: 11.5 }}>
           <img src={logo} alt="" style={{ width: 36, opacity: 0.85 }} />
-          <div>oimpresso · {Capacitor.getPlatform()}{DEMO ? ' · modo demonstração' : ''}</div>
+          <div>oimpresso {VERSAO} · {Capacitor.getPlatform()}{DEMO ? ' · modo demonstração' : ''}</div>
         </div>
       </div>
     </>
