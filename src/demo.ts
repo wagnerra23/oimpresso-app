@@ -637,6 +637,10 @@ const TAREFAS = [
 const espera = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const hhmm = () => new Date().toTimeString().slice(0, 5);
 // Venda rápida (tela 11): catálogo e estoque fictícios do protótipo (s11). O estoque baixa a cada venda da demo.
+/** Lojas da venda rápida: com mais de uma, a tela deixa escolher. */
+const LOJAS_VENDA = [{ id: 1, nome: 'Loja Centro' }, { id: 2, nome: 'Loja Shopping' }];
+const semLoja = (id: unknown) => id !== undefined && !LOJAS_VENDA.some((l) => l.id === Number(id));
+const recusaLoja = () => Object.assign(new Error('Seu usuário não tem local de venda liberado.'), { status: 403, codigo: 'sem_local' });
 const CATALOGO = [
   { id: 1, nome: 'Banner lona 0,80 × 1,20 m', categoria: 'Comunicação visual', preco: 89, estoque: 8 as number | null },
   { id: 2, nome: 'Adesivo recorte (un)', categoria: 'Adesivos', preco: 12, estoque: null as number | null },
@@ -1768,8 +1772,11 @@ export const demo = {
     }
     if (metodo === 'GET' && caminho.startsWith('/api/app/venda/produtos')) {
       const q = semAcento(decodeURIComponent((caminho.match(/[?&]q=([^&]*)/) || [])[1] || '').trim());
+      const loja = (caminho.match(/[?&]loja_id=(\d+)/) || [])[1];
+      if (semLoja(loja)) throw recusaLoja();
       const itens = CATALOGO.filter((p) => !q || semAcento(p.nome).includes(q) || semAcento(p.categoria).includes(q)).slice(0, 20);
-      return r({ itens: itens.map((p) => ({ ...p })), bloqueia_preco_zero: bloqueiaPrecoZeroDemo });
+      return r({ itens: itens.map((p) => ({ ...p })), bloqueia_preco_zero: bloqueiaPrecoZeroDemo,
+        loja_id: Number(loja ?? LOJAS_VENDA[0].id), lojas: LOJAS_VENDA.map((l) => ({ ...l })) });
     }
     if (metodo === 'POST' && caminho === '/api/app/vendas') {
       // Como o ERP (sessão ERP da tela 11): sem chave → 422; mesma chave e mesmo corpo → a mesma venda; corpo diferente → 422.
@@ -1780,6 +1787,7 @@ export const demo = {
       if (ja && ja.corpo !== corpoTxt) throw Object.assign(new Error('Chave já usada em outra venda.'), { status: 422, codigo: 'idempotencia_conflito' });
       if (ja) return r({ ...ja.venda });
       const n = (corpo ?? {}) as { metodo?: string; itens?: Array<Record<string, unknown>>; total_previsto?: unknown };
+      if (semLoja((n as { loja_id?: unknown }).loja_id)) throw recusaLoja();
       const campos: Record<string, string> = {};
       if (!n.metodo || !ROTULO_METODO[n.metodo]) campos.metodo = 'Escolha a forma de pagamento.';
       const itens = Array.isArray(n.itens) ? n.itens : [];

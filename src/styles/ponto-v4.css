@@ -371,6 +371,12 @@ a.p4-link { text-decoration: none; }
 
 /* Venda rápida — tela 11 do v4 (alvos de toque ≥ 44; o −/+ do protótipo tinha 36) */
 .vr-limpar { min-height: 44px; padding: 0 12px; border: 0; background: none; color: var(--danger); font: inherit; font-size: 13px; font-weight: 600; }
+.vr-loja { min-height: 44px; margin: 8px 16px 0; padding: 0 12px; display: flex; align-items: center; gap: 8px; border: 1px solid var(--border); border-radius: 10px;
+  background: var(--surface); color: var(--text); font: inherit; font-size: 13px; text-align: left; }
+.vr-loja span { color: var(--text-dim); }
+.vr-loja b { flex: 1; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vr-loja i { font-style: normal; font-weight: 600; color: var(--accent-text); }
+.vr-lojas { overflow-y: auto; }
 .vr-item { padding: 8px 12px; display: flex; flex-direction: column; gap: 4px; border-bottom: 1px solid var(--border-2); }
 .vr-item:last-child { border-bottom: 0; }
 .vr-item-l { min-height: 48px; display: flex; align-items: center; gap: 10px; }

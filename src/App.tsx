@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState, type ReactElement, type React
 import { Network } from '@capacitor/network';
 import { SplashScreen } from '@capacitor/splash-screen';
 import { App as AppNativo } from '@capacitor/app';
-import { api, carregarToken, DEMO, houveFalhaDeLeitura, precisaDestravar, quandoExpirar, type Area, type RegistroLigado } from './api';
+import { api, carregarToken, DEMO, houveFalhaDeLeitura, precisaDestravar, quandoDesatualizar, quandoExpirar, type Area, type RegistroLigado } from './api';
 import { renovarLembrete } from './push';
 import { aoTocarLembreteDaJana } from './lembreteJana';
 import { limparIcone } from './badge';
@@ -37,6 +37,7 @@ import { Login } from './telas/Login';
 import { Inicio } from './telas/Inicio';
 import { Ponto } from './telas/Ponto';
 import { Conta } from './telas/Conta';
+import { Atualizar } from './telas/Atualizar';
 // P5 · atendimento
 import { Atendimento } from './telas/Atendimento';
 
@@ -92,6 +93,8 @@ export function App() {
   // Áreas liberadas pelo ERP (D6): a tela 30 só oferece o que o usuário pode usar.
   const [areas, setAreas] = useState<Area[]>([]);
   const [online, setOnline] = useState(true);
+  // O ERP não aceita mais esta versão do app: o aviso ocupa a tela inteira.
+  const [desatualizado, setDesatualizado] = useState<string | null>(null);
   const [toast, setToast] = useState<Toast>(null);
   // Tarefa a abrir no detalhe quando a aba Tarefas montar (vinda do sino).
   const [tarefaPendente, setTarefaPendente] = useState<string | null>(null);
@@ -119,6 +122,7 @@ export function App() {
   }, []);
 
   useEffect(() => {
+    quandoDesatualizar(setDesatualizado);
     quandoExpirar(() => { setLogado(false); setNav(null); setAba('inicio'); setSubMais(null); });
     precisaDestravar().catch(() => false)
       .then(async (b) => { if (b) setTrancado(true); else setLogado(await carregarToken()); })
@@ -231,6 +235,9 @@ export function App() {
   if (!pronto) return null;
   if (!logado) return <Login biometria={trancado} aoEntrar={() => { setTrancado(false); setLogado(true); }} />;
   const n = nav ?? NAV_PADRAO;
+  if (desatualizado !== null) {
+    return <div className="oi oi-app" data-theme={tema}><Atualizar mensagem={desatualizado} tentarDeNovo={() => { setDesatualizado(null); carregarNav(); }} /></div>;
+  }
 
   return (
     <div className="oi oi-app" data-theme={tema}>

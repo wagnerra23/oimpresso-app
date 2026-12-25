@@ -28,6 +28,11 @@ de design) por `npm run tokens` → `src/styles/oi-v4.css` — não editar o CSS
   client **público** — o app não guarda segredo). O token fica em `@capacitor/preferences`; com a
   biometria ligada em Conta (P9), fica no Keychain/Keystore (`@capgo/capacitor-native-biometric`) e só
   é lido depois que o celular confirma a digital ou o rosto. A senha nunca é guardada.
+- **Sair** avisa o ERP (`POST /api/app/sair`), que encerra o acesso deste aparelho; sem internet, o token some
+  daqui do mesmo jeito.
+- **Versão**: todo pedido leva `X-App-Versao` (`src/versao.ts`, igual ao `package.json`; subir a cada envio às lojas).
+  Se o ERP responder 426, a tela "Atualize o aplicativo" ocupa o app, sem desconectar a pessoa.
+- **Loja da venda rápida**: quem vende em mais de uma escolhe em qual; preço, estoque e venda seguem a loja.
 - **API do ponto**: `/ponto/api/*` (`auth:api`), contrato de `MobileMarcacaoController`.
 - **HTTP nativo** (`CapacitorHttp`): as chamadas não passam por CORS — nada a mudar no ERP por isso.
 - **Relógio**: a diferença aparelho × servidor sai do header `Date` das respostas; acima de 30 s o botão

@@ -6,7 +6,7 @@
 // recibo (não estão no contrato); escolher cliente (a venda sai no consumidor final do ERP); Boleto (fora da v1, decisão [W] em 2026-10-02).
 // Contrato fechado com a sessão ERP da tela 11 (ver api.ts); o ERP recalcula preço e total e recusa (422) se divergir.
 import { useEffect, useRef, useState } from 'react';
-import { api, camposDoErro, type VendaCriada } from '../api';
+import { api, camposDoErro, guardarLojaDeVenda, lojaDeVenda, type ListaProdutosVenda, type LojaDeVenda, type VendaCriada } from '../api';
 import { useVoltar } from '../voltar';
 import { reais } from './Pedidos';
 import {
@@ -26,13 +26,46 @@ const voltarSvg = <svg width="22" height="22" viewBox="0 0 24 24" fill="none" st
 
 export function VendaRapida({ aoVoltar, avisar, online }: { aoVoltar: () => void; avisar: Aviso; online: boolean }) {
   const [itens, setItens] = useState<ItemCarrinho[]>([]);
-  const [sheet, setSheet] = useState<'busca' | 'pag' | null>(null);
+  const [sheet, setSheet] = useState<'busca' | 'pag' | 'loja' | null>(null);
   const [metodo, setMetodo] = useState<MetodoPagamento>('pix');
   const [enviando, setEnviando] = useState(false);
   const [feita, setFeita] = useState<VendaCriada | null>(null);
   const [erroItem, setErroItem] = useState<Record<number, string>>({});
   // Trava síncrona: dois toques no mesmo quadro não passam pelo `enviando` (que só muda no próximo render).
   const travado = useRef(false);
+  // Quem vende em mais de uma loja escolhe em qual; a escolha fica neste aparelho até sair da conta.
+  const [lojas, setLojas] = useState<LojaDeVenda[]>([]);
+  const [loja, setLoja] = useState<number | null>(null);
+  // Loja que vai no pedido: só com mais de uma. Com uma loja, ou num ERP antigo, o pedido segue como antes.
+  const lojaId = lojas.length > 1 ? loja : null;
+  const lojaRef = useRef<number | null>(null);
+  lojaRef.current = lojaId;
+  const nomeLoja = lojas.length > 1 ? lojas.find((l) => l.id === loja)?.nome ?? '' : '';
+  const lido = useRef<Promise<number | null> | null>(null);
+  // Descobre as lojas antes da primeira busca, para nunca montar o carrinho com o preço de uma e vender em outra.
+  const lerLojas = () => (lido.current ??= (async () => {
+    const guardada = await lojaDeVenda();
+    // A loja guardada pode ter sido fechada ou tirada da pessoa: esquece e começa pela do ERP.
+    const r = await api.produtosVenda('', guardada).catch(async (e) => {
+      if (guardada === null || codigoDe(e) !== 'sem_local') throw e;
+      await guardarLojaDeVenda(null);
+      return api.produtosVenda('');
+    });
+    setLojas(r.lojas ?? []); setLoja(r.loja_id ?? null);
+    return (r.lojas ?? []).length > 1 ? r.loja_id ?? null : null;
+  })().catch((e) => { lido.current = null; throw e; }));
+  useEffect(() => { void lerLojas().catch(() => {}); }, []); // sem resposta agora, a busca tenta de novo e mostra o erro
+  const buscar = async (q: string) => {
+    const primeira = await lerLojas();
+    return api.produtosVenda(q, lojaRef.current ?? primeira);
+  };
+  const trocarLoja = (id: number) => {
+    setSheet(null);
+    if (id === loja) return;
+    // Preço e estoque são da loja: o carrinho montado com os da outra não vale.
+    setLoja(id); setItens([]); setErroItem({});
+    void guardarLojaDeVenda(id);
+  };
   const chave = useRef<{ sig: string; valor: string } | null>(null);
 
   useVoltar(sheet !== null, () => { if (!enviando) setSheet(null); });
@@ -48,10 +81,10 @@ export function VendaRapida({ aoVoltar, avisar, online }: { aoVoltar: () => void
     if (travado.current || !itens.length) return;
     if (!online) { avisar('Sem conexão. A venda precisa de internet.', 'warn'); return; }
     travado.current = true; setEnviando(true);
-    const sig = assinatura(itens, metodo);
+    const sig = assinatura(itens, metodo, lojaId);
     if (chave.current?.sig !== sig) chave.current = { sig, valor: novaChave() };
     try {
-      const v = await api.criarVenda(corpoVenda(itens, metodo), chave.current.valor);
+      const v = await api.criarVenda(corpoVenda(itens, metodo, null, lojaId), chave.current.valor);
       chave.current = null;
       setFeita(v); setSheet(null); setItens([]); setErroItem({});
     } catch (e) {
@@ -64,7 +97,7 @@ export function VendaRapida({ aoVoltar, avisar, online }: { aoVoltar: () => void
       } else if (cod === 'idempotencia_conflito') {
         avisar('O carrinho mudou durante o envio. Confira e toque em Confirmar de novo.', 'warn');
       } else if (cod === 'sem_local') {
-        avisar('Seu usuário não tem local de venda liberado no ERP.', 'erro');
+        avisar(lojaId === null ? 'Seu usuário não tem local de venda liberado no ERP.' : 'Você não vende mais nesta loja. Escolha outra.', 'erro');
       } else if (st === 422 && Object.keys(campos).length) {
         const porItem = errosPorItem(campos, itens);
         setErroItem(porItem);
@@ -93,13 +126,18 @@ export function VendaRapida({ aoVoltar, avisar, online }: { aoVoltar: () => void
         {!feita && itens.length > 0 && <button className="vr-limpar" onClick={() => { setItens([]); setErroItem({}); }} disabled={enviando}>Limpar</button>}
       </div>
 
+      {!feita && lojas.length > 1 && (
+        <button className="vr-loja" onClick={() => setSheet('loja')} disabled={enviando}>
+          <span>Loja</span><b>{nomeLoja}</b><i>Trocar</i>
+        </button>
+      )}
       {feita ? (
         <div className="oi-scroll">
           <div className="vr-feita" role="status">
             <div className="vr-ok" aria-hidden="true">✓</div>
             <span className="vr-feita-t">Venda registrada</span>
             <span className="vr-feita-v">{reais(feita.total)}</span>
-            <span className="vr-feita-s">{itensTxt(feita.itens.reduce((a, i) => a + i.quantidade, 0))} · {feita.metodo}</span>
+            <span className="vr-feita-s">{itensTxt(feita.itens.reduce((a, i) => a + i.quantidade, 0))} · {feita.metodo}{nomeLoja && ` · ${nomeLoja}`}</span>
             <div className="vr-recibo">Recibo #{feita.numero.replace(/^#/, '')}{quando(feita.data) && ` · ${quando(feita.data)}`}</div>
             <button className="p4-cta" onClick={nova}>Nova venda</button>
           </div>
@@ -151,7 +189,20 @@ export function VendaRapida({ aoVoltar, avisar, online }: { aoVoltar: () => void
         </>
       )}
 
-      {sheet === 'busca' && <Busca itens={itens} aoFechar={() => setSheet(null)} aoEscolher={(p) => { mudar(p, 1); setSheet(null); }} />}
+      {sheet === 'busca' && <Busca itens={itens} buscar={buscar} aoFechar={() => setSheet(null)} aoEscolher={(p) => { mudar(p, 1); setSheet(null); }} />}
+      {sheet === 'loja' && (
+        <Folha titulo="Em qual loja?" aoFechar={() => setSheet(null)}>
+          {itens.length > 0 && <p className="np-ajuda">Trocar de loja esvazia o carrinho: preço e estoque são de cada loja.</p>}
+          <div className="vr-metodos vr-lojas" role="radiogroup" aria-label="Loja da venda">
+            {lojas.map((l) => (
+              <button key={l.id} role="radio" aria-checked={l.id === loja} className={'vr-metodo' + (l.id === loja ? ' on' : '')} onClick={() => trocarLoja(l.id)}>
+                <span style={{ flex: 1, minWidth: 0 }}><b>{l.nome}</b></span>
+                <i aria-hidden="true" />
+              </button>
+            ))}
+          </div>
+        </Folha>
+      )}
       {sheet === 'pag' && (
         <Folha titulo="Pagamento" aoFechar={() => { if (!enviando) setSheet(null); }} travada={enviando}>
           <div className="vr-cobrar"><span>Total a cobrar</span><b>{reais(total / 100)}</b></div>
@@ -186,7 +237,7 @@ export function Folha({ titulo, aoFechar, travada = false, children }: { titulo:
   );
 }
 
-function Busca({ itens, aoFechar, aoEscolher }: { itens: ItemCarrinho[]; aoFechar: () => void; aoEscolher: (p: ProdutoVenda) => void }) {
+function Busca({ itens, buscar, aoFechar, aoEscolher }: { itens: ItemCarrinho[]; buscar: (q: string) => Promise<ListaProdutosVenda>; aoFechar: () => void; aoEscolher: (p: ProdutoVenda) => void }) {
   const [q, setQ] = useState('');
   const [lista, setLista] = useState<ProdutoVenda[] | null>(null);
   const [bloqueiaZero, setBloqueiaZero] = useState(false);
@@ -195,7 +246,7 @@ function Busca({ itens, aoFechar, aoEscolher }: { itens: ItemCarrinho[]; aoFecha
     let vivo = true;
     setErro(null);
     const t = window.setTimeout(() => {
-      api.produtosVenda(q.trim())
+      buscar(q.trim())
         .then((r) => { if (vivo) { setLista(r.itens); setBloqueiaZero(r.bloqueia_preco_zero === true); } })
         .catch((e) => { if (vivo) { setLista([]); setErro(statusDe(e) === 403 || codigoDe(e) === 'sem_permissao' ? 'Seu usuário não pode vender.' : e instanceof Error ? e.message : 'Não foi possível buscar.'); } });
     }, q ? 300 : 0);

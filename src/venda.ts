@@ -74,15 +74,18 @@ export const podeSomar = (itens: ItemCarrinho[], produto: ProdutoVenda): boolean
 /** Corpo do POST da venda. Preço é o que a tela mostrou (o ERP confere); quantidade e preço com 2 casas. */
 export interface CorpoVenda {
   cliente_id: number | null;
+  /** Loja da venda; só vai quando a pessoa tem mais de uma. Preço, estoque e a venda seguem essa loja. */
+  loja_id?: number;
   metodo: MetodoPagamento;
   itens: Array<{ variacao_id: number; quantidade: string; preco_unitario: string }>;
   /** Prévia do app, só para o ERP comparar e recusar se divergir. Nunca é o valor gravado. */
   total_previsto: string;
 }
 
-export function corpoVenda(itens: ItemCarrinho[], metodo: MetodoPagamento, clienteId: number | null = null): CorpoVenda {
+export function corpoVenda(itens: ItemCarrinho[], metodo: MetodoPagamento, clienteId: number | null = null, lojaId: number | null = null): CorpoVenda {
   return {
     cliente_id: clienteId,
+    ...(lojaId === null ? {} : { loja_id: lojaId }),
     metodo,
     itens: itens.map((i) => ({ variacao_id: i.produto.id, quantidade: texto2(i.qtd * 100), preco_unitario: texto2(centavos(i.produto.preco)) })),
     total_previsto: texto2(previa(itens)),
@@ -100,9 +103,9 @@ export function novaChave(): string {
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
 }
 
-/** Assinatura do carrinho + método: se mudar, a chave antiga não vale mais (é outra venda). */
-export const assinatura = (itens: ItemCarrinho[], metodo: MetodoPagamento): string =>
-  metodo + '|' + itens.map((i) => `${i.produto.id}x${i.qtd}@${centavos(i.produto.preco)}`).join(',');
+/** Assinatura do carrinho + método + loja: se mudar, a chave antiga não vale mais (é outra venda). */
+export const assinatura = (itens: ItemCarrinho[], metodo: MetodoPagamento, lojaId: number | null = null): string =>
+  metodo + (lojaId === null ? '' : `@${lojaId}`) + '|' + itens.map((i) => `${i.produto.id}x${i.qtd}@${centavos(i.produto.preco)}`).join(',');
 
 /** Erros do 422 por item ("itens.2.quantidade" → produto do 3º item), na ordem em que o corpo foi enviado. */
 export function errosPorItem(campos: Record<string, string>, itens: ItemCarrinho[]): Record<number, string> {

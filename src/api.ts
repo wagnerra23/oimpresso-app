@@ -21,6 +21,7 @@ import type { DetalheAtendimento, ListaAtendimento, MensagemAtendimento, TipoAta
 import { biometriaLigada, celularTemBiometria, conferirBiometria, guardarTokenSeguro, lerTokenSeguro, marcarDesligada, marcarLigada } from './biometria';
 import type { ResultadoBiometria } from './biometria-regras';
 import { guardarDono } from './apontamento-dono';
+import { CABECALHO_VERSAO, VERSAO } from './versao';
 
 export type { AjustesEmpresa, ChaveAjuste } from './ajustes-regras';
 import type { Situacao } from './financeiro-filtros';
@@ -31,6 +32,7 @@ export const BASE = 'https://oimpresso.com';
 export const DEMO = import.meta.env.VITE_DEMO === '1';
 const CLIENT_ID = import.meta.env.VITE_OAUTH_CLIENT_ID ?? '';
 const CHAVE_TOKEN = 'oi.token';
+const CHAVE_LOJA = 'oi.venda.loja';
 
 export type TipoMarcacao = 'ENTRADA' | 'ALMOCO_INICIO' | 'ALMOCO_FIM' | 'SAIDA';
 
@@ -640,14 +642,18 @@ export interface ListaNotificacoes { itens: Notificacao[]; nao_lidas: number; pa
 
 // ── Venda rápida (tela 11, D16 Onda A). Formato fechado com a sessão ERP da tela 11 em 2026-10-02; PR do ERP ainda em
 //    rascunho. Mexe em VALOR e ESTOQUE (regra mestre Tier 0). A venda nasce pelo TransactionUtil como venda direta
-//    (status final, fora da FSM), no 1º local ativo do usuário, e baixa o estoque na criação. ──
-/** GET /api/app/venda/produtos?q=: até 20 itens; `id` é a variação; `estoque` null = o produto não controla estoque. */
+//    (status final, fora da FSM), na loja escolhida (sem escolha, a 1ª ativa do usuário), e baixa o estoque na criação. ──
+/** GET /api/app/venda/produtos?q=&loja_id=: até 20 itens; `id` é a variação; `estoque` null = o produto não controla estoque. */
 export interface ListaProdutosVenda {
   itens: ProdutoVenda[];
   /** Ajuste da empresa (configurações de venda na web). true = produto com preço R$ 0,00 não se vende pelo app.
    *  Padrão false (decisão [W] 2026-10-05). Ausente (ERP antigo) = false. */
   bloqueia_preco_zero?: boolean;
+  /** Loja dos preços e do estoque desta lista, e as lojas em que a pessoa pode vender. Ausentes (ERP antigo) = sem escolha. */
+  loja_id?: number;
+  lojas?: LojaDeVenda[];
 }
+export interface LojaDeVenda { id: number; nome: string }
 /** 201 do POST /api/app/vendas. Repetir a mesma Idempotency-Key com o mesmo corpo devolve 200 com a MESMA venda. */
 export interface VendaCriada {
   id: number;
@@ -922,8 +928,33 @@ export async function entrar(usuario: string, senha: string): Promise<void> {
   await guardarDono(usuario);
 }
 
+/** Saída pedida pela pessoa (botão Sair): encerra o acesso deste aparelho também no ERP. Sem resposta em poucos segundos,
+ *  sai do mesmo jeito: o token some daqui e vence sozinho no servidor. */
+export async function encerrarAcesso(): Promise<void> {
+  if (!DEMO && token) {
+    await CapacitorHttp.request({
+      method: 'POST', url: `${BASE}/api/app/sair`,
+      headers: { Accept: 'application/json', 'Content-Type': 'application/json', Authorization: `Bearer ${token}`, [CABECALHO_VERSAO]: VERSAO },
+      connectTimeout: 5000, readTimeout: 5000,
+    }).catch(() => null);
+  }
+  await sair();
+}
+
+/** Loja em que a pessoa vende neste aparelho; null = a do ERP (a primeira). */
+export async function lojaDeVenda(): Promise<number | null> {
+  const v = Number((await Preferences.get({ key: CHAVE_LOJA }))?.value);
+  return Number.isInteger(v) && v > 0 ? v : null;
+}
+export async function guardarLojaDeVenda(id: number | null): Promise<void> {
+  if (id === null) await Preferences.remove({ key: CHAVE_LOJA });
+  else await Preferences.set({ key: CHAVE_LOJA, value: String(id) });
+}
+
+/** Apaga o acesso guardado no aparelho (também quando o ERP recusa o token). */
 export async function sair(): Promise<void> {
   token = null;
+  await Preferences.remove({ key: CHAVE_LOJA });
   limparAjustes();
   limparPendente();
   // A biometria é escolha de quem ligou (ADR 0432): saiu da conta, desliga e apaga o token seguro.
@@ -981,6 +1012,9 @@ function medirDrift(r: HttpResponse) {
 /** Chamado quando o servidor recusa o token: a tela volta ao login. */
 let aoExpirar: () => void = () => {};
 export const quandoExpirar = (fn: () => void) => { aoExpirar = fn; };
+/** Chamado quando o ERP não aceita mais esta versão do app (426): a tela pede para atualizar. */
+let aoDesatualizar: (mensagem: string) => void = () => {};
+export const quandoDesatualizar = (fn: (mensagem: string) => void) => { aoDesatualizar = fn; };
 
 /** Uma leitura terminou em servidor fora / sem rede (e nenhuma deu certo depois). O App usa para
  *  recarregar a tela quando o app volta do segundo plano ou a internet volta. */
@@ -1006,6 +1040,7 @@ async function chamar<T>(metodo: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE', ca
           Accept: 'application/json',
           'Content-Type': 'application/json',
           Authorization: `Bearer ${token ?? ''}`,
+          [CABECALHO_VERSAO]: VERSAO,
           ...extra,
         },
         data: corpo,
@@ -1032,6 +1067,11 @@ async function chamar<T>(metodo: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE', ca
     await sair();
     aoExpirar();
     throw new ErroApi(401, 'nao_autenticado', 'Sua sessão terminou. Entre de novo.');
+  }
+  if (r.status === 426) {
+    const m = String((r.data as { message?: unknown } | null)?.message ?? 'Esta versão do aplicativo não funciona mais. Atualize para continuar.');
+    aoDesatualizar(m);
+    throw new ErroApi(426, 'atualizar', m);
   }
   if (r.status >= 400) {
     const d = (r.data ?? {}) as Record<string, unknown>;
@@ -1186,7 +1226,8 @@ export const api = {
     return { ...p, ajustes };
   }),
   /** Tela 11 · busca de produto. Mesma permissão do POST (sell.create ou direct_sell.access). */
-  produtosVenda: (q = '') => chamar<ListaProdutosVenda>('GET', `/api/app/venda/produtos${q ? `?q=${encodeURIComponent(q)}` : ''}`),
+  produtosVenda: (q = '', lojaId: number | null = null) => chamar<ListaProdutosVenda>('GET',
+    `/api/app/venda/produtos?q=${encodeURIComponent(q)}${lojaId === null ? '' : `&loja_id=${lojaId}`}`),
   /** Tela 11 · cria a venda. 201 VendaCriada (200 na repetição da chave) · 422 { erro: "validacao", campos } com
    *  "itens.N.quantidade" (estoque insuficiente), "itens.N.preco_unitario" (o preço mudou), "total_previsto" ou "cliente_id" ·
    *  422 { erro: "idempotencia_conflito" } (mesma chave, corpo diferente) · 409 { erro: "em_andamento" } · 403 sem_permissao
